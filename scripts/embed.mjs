@@ -151,7 +151,7 @@ fs.writeFileSync('data/sims.bin', Buffer.concat([Buffer.from(q8(simsImg)), Buffe
 fs.writeFileSync('data/vecs.bin', Buffer.from(vecs.buffer));
 fs.writeFileSync('data/model.json', JSON.stringify({
   built: new Date().toISOString(), model: MODEL, dim: D, n: N, range: [LO, HI], vecScale: 127 * 4,
-  labels: labels.map(({ id, name, aliases, kind }) => ({ id, name, aliases, kind })),
+  labels: labels.map(({ id, name, aliases, kind }) => ({ id, name, aliases, kind })), groups: tax.groups || [],
   statsImg: stats(simsImg), statsTxt: stats(simsTxt), items: outItems,
 }));
 console.log(`model: ${N} items x ${L} labels → data/model.json, sims.bin (${(2 * N * L / 1e6).toFixed(1)} MB), vecs.bin (${(N * D / 1e6).toFixed(1)} MB)`);

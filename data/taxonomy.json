@@ -316,7 +316,6 @@
     "login",
     "log in",
     "sign in",
-    "authentication",
     "auth screen",
     "passkey",
     "2fa",
@@ -770,7 +769,6 @@
     "product page",
     "pdp",
     "product detail",
-    "ecommerce",
     "shop"
    ]
   },
@@ -869,7 +867,6 @@
    "aliases": [
     "banking",
     "bank app",
-    "fintech",
     "finance app",
     "wallet",
     "payments app"
@@ -1140,11 +1137,17 @@
     "folders",
     "drive"
    ]
-  },
+  }
+ ],
+ "modifiers": [
   {
-   "id": "mobile-app",
+   "id": "mobile",
    "name": "mobile app screens",
    "aliases": [
+    "mobile",
+    "ios",
+    "iphone",
+    "android",
     "mobile app",
     "ios app",
     "android app",
@@ -1152,36 +1155,18 @@
    ]
   },
   {
-   "id": "desktop-app",
+   "id": "desktop",
    "name": "desktop app window",
    "aliases": [
+    "desktop",
+    "mac",
+    "macos",
+    "windows",
     "desktop app",
     "mac app",
     "macos app",
     "windows app",
     "native app"
-   ]
-  }
- ],
- "modifiers": [
-  {
-   "id": "mobile",
-   "name": "mobile app",
-   "aliases": [
-    "mobile",
-    "ios",
-    "iphone",
-    "android"
-   ]
-  },
-  {
-   "id": "desktop",
-   "name": "desktop app",
-   "aliases": [
-    "desktop",
-    "mac",
-    "macos",
-    "windows"
    ]
   },
   {
@@ -1253,6 +1238,152 @@
     "glass",
     "frosted glass",
     "liquid glass"
+   ]
+  }
+ ],
+ "groups": [
+  {
+   "aliases": [
+    "ai",
+    "ai interaction",
+    "ai interactions",
+    "ai ux",
+    "ai ui",
+    "ai interface",
+    "ai interfaces",
+    "ai pattern",
+    "ai product",
+    "ai feature",
+    "ai features",
+    "llm",
+    "genai",
+    "generative ai",
+    "agentic ui"
+   ],
+   "of": [
+    "ai-chat",
+    "ai-agent",
+    "ai-copilot",
+    "ai-inline",
+    "ai-prompt",
+    "ai-search",
+    "ai-image-gen",
+    "ai-voice",
+    "gen-ui",
+    "ai-loading"
+   ]
+  },
+  {
+   "aliases": [
+    "fintech",
+    "finance"
+   ],
+   "of": [
+    "banking",
+    "trading",
+    "crypto-wallet",
+    "checkout"
+   ]
+  },
+  {
+   "aliases": [
+    "ecommerce",
+    "e-commerce",
+    "shopping",
+    "store"
+   ],
+   "of": [
+    "product-page",
+    "product-card",
+    "checkout"
+   ]
+  },
+  {
+   "aliases": [
+    "overlay",
+    "overlays"
+   ],
+   "of": [
+    "modal",
+    "bottom-sheet",
+    "popover",
+    "tooltip"
+   ]
+  },
+  {
+   "aliases": [
+    "feedback",
+    "system feedback",
+    "status"
+   ],
+   "of": [
+    "toast",
+    "notifications",
+    "empty-state",
+    "loader",
+    "skeleton",
+    "error-page"
+   ]
+  },
+  {
+   "aliases": [
+    "loading",
+    "loading state"
+   ],
+   "of": [
+    "loader",
+    "skeleton",
+    "ai-loading"
+   ]
+  },
+  {
+   "aliases": [
+    "productivity"
+   ],
+   "of": [
+    "project-mgmt",
+    "kanban",
+    "calendar",
+    "docs",
+    "rich-text"
+   ]
+  },
+  {
+   "aliases": [
+    "auth",
+    "authentication"
+   ],
+   "of": [
+    "login",
+    "signup"
+   ]
+  },
+  {
+   "aliases": [
+    "input",
+    "inputs",
+    "controls"
+   ],
+   "of": [
+    "form",
+    "toggle",
+    "slider",
+    "date-picker",
+    "color-picker"
+   ]
+  },
+  {
+   "aliases": [
+    "website",
+    "web design",
+    "marketing site"
+   ],
+   "of": [
+    "landing",
+    "feature-section",
+    "pricing",
+    "footer",
+    "testimonials"
    ]
   }
  ]
