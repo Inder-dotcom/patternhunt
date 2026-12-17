@@ -151,3 +151,9 @@ test('channel names only vouch with strong UI terms', () => {
   assert.equal(scoreItem(mk({ title: 'red velvet with candied kumquats', context: 'Kitchen table design' }), table), null);
   assert.ok(scoreItem(mk({ title: '⌘K', context: 'Command palette' }), buildPlan('command palette')));
 });
+
+test('a description alone is not UI evidence', () => {
+  const table = buildPlan('data table');
+  assert.equal(scoreItem(mk({ title: 'Mark Bitterman, Salted', context: 'Ingredients, Kitchens and the Pleasures of the Table', desc: 'Beautiful page design and layout' }), table), null);
+  assert.ok(scoreItem(mk({ title: 'Table view redesign', desc: 'New layout' }), table));
+});
