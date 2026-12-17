@@ -183,3 +183,9 @@ test('are.na saves of Dribbble shots are labelled Dribbble', () => {
   const b = arenaBlock({ id: 9, class: 'Image', title: 'Agent UI', source: { url: 'https://dribbble.com/shots/9' }, image: { content_type: 'image/png', display: { url: 'https://d2w9.cloudfront.net/d.png' } } }, '');
   assert.deepEqual([b.source, b.native, b.author.includes('via Are.na')], ['Dribbble', true, true]);
 });
+
+test('CDATA titles (Medium, Smashing) survive parsing', () => {
+  const rss = `<rss><channel><item><title><![CDATA[The anatomy of an AI sidebar]]></title><link>https://uxdesign.cc/x</link><content:encoded><![CDATA[<figure><img src="https://cdn-images-1.medium.com/max/1024/a.gif"></figure>]]></content:encoded></item></channel></rss>`;
+  const [e] = parseFeed(rss, { name: 'UX Collective', url: 'https://uxdesign.cc/feed', kind: 'article' });
+  assert.deepEqual([e.title, e.media.type, e.origin], ['The anatomy of an AI sidebar', 'gif', 'Article']);
+});
