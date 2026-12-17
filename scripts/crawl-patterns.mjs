@@ -53,14 +53,15 @@ function readmeMedia(md, repo, branch) {
   // Motion first: a README GIF/video is usually the demo; screenshots after.
   return [...new Map(out.map(m => [m.src, m])).values()].sort((a, b) => (b.type !== 'image') - (a.type !== 'image')).slice(0, 4);
 }
-const QUERIES = +(arg('queries') || (TOKEN ? 2 : 1));
+const QUERIES = +(arg('queries') || (TOKEN ? 4 : 1));
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 async function github(p) {
-  // The library/component query, then the pattern as an app screen ("banking app ui" finds app UIs).
-  const qs = [p.gh || p.aliases[0], `${p.aliases[0]} ui`].slice(0, QUERIES);
+  // Repos tagged with the pattern's topic, the library query, then the pattern as an app screen.
+  const qs = [`topic:${slug(p.aliases[0])}`, p.gh || p.aliases[0], `${p.aliases[0]} ui`, p.aliases[1] && `topic:${slug(p.aliases[1])}`].filter(Boolean).slice(0, QUERIES);
   const auth = TOKEN ? { authorization: `Bearer ${TOKEN}` } : {};
   const repos = new Map();
   for (const q of qs) {
-    const res = await fetchJSON(`https://api.github.com/search/repositories?q=${encodeURIComponent(`${q} in:name,description,topics stars:>40 archived:false`)}&sort=stars&per_page=${GH_REPOS}`, { accept: 'application/vnd.github+json', ...auth });
+    const res = await fetchJSON(`https://api.github.com/search/repositories?q=${encodeURIComponent(`${q}${q.startsWith('topic:') ? '' : ' in:name,description,topics'} stars:>40 archived:false`)}&sort=stars&per_page=${GH_REPOS}`, { accept: 'application/vnd.github+json', ...auth });
     for (const r of res.items || []) repos.set(r.id, r);
     if (qs.length > 1) await sleep(TOKEN ? 2100 : 6500);
   }
