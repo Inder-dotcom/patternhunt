@@ -181,13 +181,17 @@ function renderBrief() {
   const p = S.plan, el = $('#brief');
   if (!p) { el.hidden = true; return; }
   el.hidden = false;
+  const r = S.read?.slots?.length || S.read?.mods?.length ? S.read : null;
+  const slotTag = sl => h('span', { class: 'tag must', title: sl.join(' · '), text: sl.length > 3 ? `${sl.slice(0, 3).join(' · ')} +${sl.length - 3}` : sl.join(' · ') });
   el.replaceChildren(...[
-    p.hard.length ? h('div', { class: 'grp' }, 'Must match', p.hard.map(g => h('span', { class: 'tag must', title: `Any of: ${g.syn.join(', ')}`, text: g.name }))) : null,
+    r ? h('div', { class: 'grp', title: `Ranked by what each image shows (CLIP), across ${r.n} indexed shots, GIFs and videos` }, 'Pattern', (r.slots.length ? r.slots : r.mods.map(x => [x])).map(slotTag)) : null,
+    r && r.slots.length && r.mods.length ? h('div', { class: 'grp' }, 'Leaning', r.mods.map(x => h('span', { class: 'tag', text: x }))) : null,
+    !r && p.hard.length ? h('div', { class: 'grp' }, 'Must match', p.hard.map(g => h('span', { class: 'tag must', title: `Any of: ${g.syn.join(', ')}`, text: g.name }))) : null,
     p.soft.length ? h('div', { class: 'grp' }, 'Boosts', p.soft.map(g => h('span', { class: 'tag', text: g.name }))) : null,
     p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts top-tier products and shipped work; penalises concepts, kits and templates', text: 'Flagship bar' })) : null,
     p.media.length ? h('div', { class: 'grp' }, 'Prefers', p.media.map(m => h('span', { class: 'tag', text: m }))) : null,
     p.not.length ? h('div', { class: 'grp' }, 'Excludes', p.not.map(n => h('span', { class: 'tag not', text: n }))) : null,
-    h('div', { class: 'grp', title: p.queries.join(' | ') }, `${p.queries.length} search phrasings`),
+    r ? null : h('div', { class: 'grp', title: p.queries.join(' | ') }, `${p.queries.length} search phrasings`),
   ].filter(Boolean));
 }
 
@@ -227,7 +231,8 @@ function hunt(q) {
   setBusy(true); render();
   clearInterval(tick); tick = setInterval(() => renderStat(visible().length), 200);
   const on = {
-    plan: d => { S.plan = d; renderBrief(); },
+    plan: d => { S.plan = d; S.read = null; renderBrief(); },
+    read: d => { S.read = d; renderBrief(); },
     sources: d => { S.sources = d; renderSources(); },
     status: d => { S.status[d.key] = d; renderSources(); },
     items: d => { for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); } render(); },
