@@ -189,3 +189,45 @@ test('CDATA titles (Medium, Smashing) survive parsing', () => {
   const [e] = parseFeed(rss, { name: 'UX Collective', url: 'https://uxdesign.cc/feed', kind: 'article' });
   assert.deepEqual([e.title, e.media.type, e.origin], ['The anatomy of an AI sidebar', 'gif', 'Article']);
 });
+
+// ---------- pattern model ----------
+import { prepare as prepModel, rank as rankModel, parseAsk } from '../lib/sources/model.js';
+function fakeModel() {
+  const labels = [
+    { id: 'kanban', name: 'kanban board', aliases: ['kanban', 'task board'], kind: 'pattern' },
+    { id: 'toast', name: 'toast notification', aliases: ['toast', 'snackbar'], kind: 'pattern' },
+    { id: 'chat', name: 'messaging chat app', aliases: ['chat', 'messaging'], kind: 'pattern' },
+    { id: 'dark', name: 'dark mode', aliases: ['dark'], kind: 'modifier' },
+  ];
+  const items = [
+    { id: 'a', title: 'react-trello — kanban for React', media: { type: 'gif', src: 'a.gif' }, seeds: ['kanban'], ui: 1 },
+    { id: 'b', title: 'Board app', media: { type: 'image', src: 'b.png' }, seeds: [], ui: 1 },         // pixels say kanban, no words
+    { id: 'c', title: 'Kanban cookbook', media: { type: 'image', src: 'c.png' }, seeds: [], ui: 0.1 }, // not an interface
+    { id: 'd', title: 'notistack — snackbars', media: { type: 'gif', src: 'd.gif' }, seeds: ['toast'], ui: 1 },
+  ];
+  // image sims [item][label], then text sims; range 0.05..0.40 quantized to 0..255
+  const img = [[0.34, 0.2, 0.2, 0.3], [0.36, 0.2, 0.21, 0.2], [0.3, 0.2, 0.2, 0.2], [0.2, 0.3, 0.24, 0.2]];
+  const txt = [[0.3, 0.2, 0.2, 0.2], [0.2, 0.2, 0.2, 0.2], [0.3, 0.2, 0.2, 0.2], [0.2, 0.3, 0.2, 0.2]];
+  const q = v => Math.round(((v - 0.05) / 0.35) * 255);
+  const sims = Uint8Array.from([...img.flat(), ...txt.flat()].map(q));
+  const st = a => labels.map((_, l) => { const c = a.map(r => r[l]); const m = c.reduce((x, y) => x + y) / c.length; return [m, Math.sqrt(c.reduce((s, x) => s + (x - m) ** 2, 0) / c.length) || 0.01]; });
+  return prepModel({ labels, items, range: [0.05, 0.4], statsImg: st(img), statsTxt: st(txt) }, sims);
+}
+test('model: maps asks onto patterns and modifiers', () => {
+  const m = fakeModel();
+  const q = parseAsk(m, 'flagship dark kanban boards for linear');
+  assert.deepEqual(q.pats.map(p => m.labels[p].id), ['kanban']);
+  assert.deepEqual(q.mods.map(p => m.labels[p].id), ['dark']);
+  assert.deepEqual(q.rest, ['linear']);
+});
+test('model: ranks by pixels + words, drops non-interfaces and off-pattern items', () => {
+  const m = fakeModel();
+  const { items } = rankModel(m, { ask: 'kanban board', strictness: 'balanced', not: [] });
+  const ids = items.map(i => i.id);
+  assert.ok(ids.includes('a'));
+  assert.ok(!ids.includes('c'), 'cookbook photo is not UI');
+  assert.ok(!ids.includes('d'), 'toast demo is not a kanban');
+  assert.ok(items.every(i => i.model && i.score > 0));
+  const t = rankModel(m, { ask: 'snackbar', strictness: 'balanced', not: [] }).items.map(i => i.id);
+  assert.deepEqual(t, ['d']);
+});

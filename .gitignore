@@ -2,3 +2,5 @@ node_modules
 .env
 site/
 data/index.json
+.cache/
+data/vecs.bin

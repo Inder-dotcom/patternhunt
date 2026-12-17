@@ -16,7 +16,8 @@ npm test
 |---|---|---|
 | Design platform index (`data/design.json`) | `BRAVE_API_KEY` secret | Weekly site-scoped searches for every phrase in `data/seeds.json` on Dribbble, Behance, Pinterest, Awwwards, Mobbin, Godly, Land-book, Lapa Ninja, Refero, Page Flows, Cosmos, Savee, LottieFiles and Codrops |
 | Flagship changelogs & design publications (`data/feeds.json`) | none | Shipped features from Linear, GitHub, Vercel, Figma, Raycast, Cursor, Notion and others, with the video or GIF from each entry |
-| Are.na | none | Curators' channels such as "AI interfaces": the highest-signal images and GIFs |
+| GitHub (pattern crawl) | none in CI | README demo GIFs, videos and screenshots of components and apps that implement each pattern |
+| Are.na | `ARENA_TOKEN` (v3) | Curators' channels; the keyless v2 API was retired |
 | Reddit design subs | optional | Screen recordings and GIFs of real work |
 | Hacker News launches | none | Product launches, unfurled to their og:video or og:image |
 | Brave Search | `BRAVE_API_KEY` | Dribbble and Behance shots (site-scoped image search) plus web video |
@@ -30,6 +31,17 @@ Copy `.env.example` to `.env` and add the keys you have. Where to get them:
 - Reddit: reddit.com/prefs/apps → "script" app
 
 `/api/health` shows which sources and feeds are live.
+
+## The pattern model
+
+Keyword matching can't tell a kanban board from a cookbook post that says "board", so results are ranked by what the media shows.
+
+1. `data/taxonomy.json` lists about 100 UI patterns (command palette, empty state, kanban, toast…) and style modifiers, each with aliases.
+2. `scripts/crawl-patterns.mjs` finds repositories that implement each pattern and pulls the demo GIFs, videos and screenshots from their READMEs. Every item remembers which pattern it was found for.
+3. `scripts/embed.mjs` runs open CLIP weights (`Xenova/clip-vit-base-patch16`) over every image, GIF middle frame and video frame. The images come from the crawl, the feed index and the design-platform index. CLIP scores each one against every pattern, and against "app screenshot" vs "photo, art, food…".
+4. The browser maps the ask onto patterns, then ranks items on three things: how strongly the pixels match the pattern compared with other images and with the image's other labels, what the title says, and which pattern the item was crawled for. Items that aren't interfaces are dropped. No model is downloaded in the browser.
+
+`.github/workflows/model.yml` rebuilds this daily (the crawl runs weekly, and embeddings are cached per URL) and prints `scripts/eval-model.mjs` precision on reference asks.
 
 ## How it stays on-brief
 

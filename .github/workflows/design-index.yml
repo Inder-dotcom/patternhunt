@@ -39,4 +39,4 @@ jobs:
           git add data/design.json
           git commit -m "Refresh design platform index"
           git push
-          gh workflow run pages.yml --ref main
+          gh workflow run model.yml --ref main -f crawl=false
