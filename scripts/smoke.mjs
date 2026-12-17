@@ -23,5 +23,5 @@ for (const q of asks) {
   console.log(`\n## ${q}  (${done.kept} kept of ${done.total}, ${done.ms}ms)`);
   console.log('   ' + Object.entries(status).map(([k, v]) => `${k}: ${v}`).join(' | '));
   for (const i of items.sort((a, b) => b.score - a.score).slice(0, 12))
-    console.log(`   ${String(i.score).padStart(3)} ${i.media.type.padEnd(5)} ${i.source.slice(0, 12).padEnd(12)} ${i.title.slice(0, 80)}  <${i.media.src || i.media.poster || i.media.id}>`);
+    console.log(`   ${String(i.score).padStart(3)} ${i.media.type.padEnd(5)} ${i.source.slice(0, 12).padEnd(12)} ${i.title.slice(0, 70)}  [why: ${(i.why || []).join(",")}; ctx: ${String(i.context || "").slice(0, 40)}] <${i.media.src || i.media.poster || i.media.id}>`);
 }
