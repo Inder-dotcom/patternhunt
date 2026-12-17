@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Patternhunt</title>
+<meta name="claude:search" content="Patternhunt is a design inspiration finder for UX and UI interaction patterns. You type a precise ask, it turns it into a strict brief, searches the web across shipped products, motion captures and designer teardowns, and keeps only on-brief examples scored for relevance. Results are filterable by media type, source, platform and pattern archetype, and can be pinned to a board, like a sharp, search-driven Mobbin or Dribbble moodboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--card:light-dark(#fff8f5,#2a201c);--ink:light-dark(#1a1817,#f6ebe6);--mute:light-dark(#5e5450,#b8a9a2);--line:light-dark(#e9c6bc,#43332c);--teal:light-dark(#0d7680,#4fc1c9);--claret:light-dark(#990f3d,#ff7aa2);--field:light-dark(#fff,#140f0d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--teal)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding:28px 0 18px}
+h1{font-weight:800;font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+.lede{color:var(--mute);margin:0 0 18px;max-width:68ch}
+form.ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;background:var(--ink);padding:10px;border-radius:14px}
+form.ask textarea{background:var(--field);border:0;border-radius:9px;padding:12px 14px;font-size:17px;resize:vertical;min-height:52px}
+.go{background:var(--claret);color:#fff;border:0;border-radius:9px;padding:0 26px;font-weight:800;font-size:17px;min-height:52px}
+.go:disabled{opacity:.6}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.opts{margin-top:12px;justify-content:space-between}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{border:0;background:none;padding:8px 14px;border-radius:7px;min-height:40px;font-weight:600;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.hint{font-size:14px;color:var(--mute)}
+.ex{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:14px;min-height:36px}
+.brief{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.brief label{display:block;font-size:13px;font-weight:600;color:var(--mute);margin-bottom:3px}
+.brief input{width:100%;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:16px}
+.briefhd{margin:22px 0 0;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.briefhd h2,.sec h2{font-size:20px;font-weight:800;margin:0}
+.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:14px}
+.lane{background:var(--card);border-radius:10px;padding:10px 12px;border-left:4px solid var(--line)}
+.lane b{display:block}
+.lane span{font-size:14px;color:var(--mute)}
+.lane.run{border-left-color:var(--teal)}.lane.done{border-left-color:var(--ink)}.lane.err{border-left-color:var(--claret)}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 0;margin-top:22px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:14px;min-height:36px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+.filters select,.filters input[type=search]{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:38px;font-size:16px}
+.grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.grp>small{font-size:13px;color:var(--mute);font-weight:600;margin-right:2px}
+.more{margin-top:8px}
+.stat{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:16px 0 10px;align-items:baseline}
+.stat strong{font-size:22px;font-weight:800}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;padding-bottom:40px}
+.card{background:var(--card);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--line)}
+.vis{position:relative;aspect-ratio:16/9;display:block;color:var(--ink);text-decoration:none}
+.vis svg{width:100%;height:100%;display:block}
+.badges{position:absolute;left:10px;top:10px;display:flex;gap:5px;flex-wrap:wrap}
+.badge{background:var(--ink);color:var(--bg);font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px}
+.score{position:absolute;right:10px;top:10px;background:var(--claret);color:#fff;font-weight:800;font-size:15px;padding:3px 9px;border-radius:7px}
+.arch{position:absolute;left:10px;bottom:8px;font-size:13px;font-weight:600;color:var(--mute)}
+.body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;flex:1}
+.body h3{margin:0;font-size:18px;line-height:1.25;font-weight:800}
+.meta{font-size:14px;color:var(--mute)}
+.meta .ver{color:var(--teal);font-weight:600}
+.sum{margin:0;font-size:15px}
+.why{margin:0;font-size:14px;border-left:3px solid var(--claret);padding-left:9px}
+.tags{display:flex;flex-wrap:wrap;gap:5px}
+.tags span{font-size:13px;background:var(--bg);border-radius:5px;padding:1px 7px}
+.acts{display:flex;gap:8px;margin-top:auto;padding-top:6px;flex-wrap:wrap}
+.acts a,.acts button{flex:1 1 auto;text-align:center;border:1px solid var(--ink);background:none;border-radius:8px;padding:9px 10px;min-height:42px;font-size:14px;font-weight:600;text-decoration:none;color:var(--ink)}
+.acts a.open{background:var(--ink);color:var(--bg)}
+.acts button[aria-pressed=true]{background:var(--claret);border-color:var(--claret);color:#fff}
+.empty{padding:40px 0;color:var(--mute);text-align:center}
+.note{font-size:13px;color:var(--mute)}
+.warn{background:var(--claret);color:#fff;padding:10px 14px;border-radius:10px;margin-top:12px}
+.board{background:var(--ink);color:var(--bg);border-radius:14px;padding:16px 18px;margin-bottom:40px}
+.board h2{color:var(--bg)}
+.board ol{margin:10px 0 0;padding-left:20px}
+.board li{margin:4px 0}
+.board a{color:var(--bg)}
+.board .btn{background:var(--bg);color:var(--ink);border:0;border-radius:8px;padding:9px 14px;font-weight:700;min-height:42px}
+.dropped summary{cursor:pointer;color:var(--mute);font-size:14px}
+.dropped ul{font-size:14px;color:var(--mute)}
+@media (prefers-reduced-motion:no-preference){.lane.run span::after{content:"";display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--teal);animation:p 1s infinite alternate}@keyframes p{to{opacity:.2}}}
+@media(max-width:600px){form.ask{grid-template-columns:1fr}.go{min-height:48px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Patternhunt</h1>
+  <p class="lede">Ask for a precise interaction pattern. It becomes a strict brief, searched across shipped products, motion captures and designer teardowns. Anything off-brief is dropped, not padded in.</p>
+  <form class="ask" id="askForm">
+    <textarea id="ask" rows="2" aria-label="What are you hunting for?" placeholder="e.g. enterprise-grade, flagship-level AI interaction patterns for UI"></textarea>
+    <button class="go" id="go" type="submit">Hunt</button>
+  </form>
+  <div class="row opts">
+    <div class="row">
+      <div class="seg" role="group" aria-label="Strictness" id="strict">
+        <button type="button" data-v="strict">Strict</button>
+        <button type="button" data-v="balanced">Balanced</button>
+        <button type="button" data-v="explore">Exploratory</button>
+      </div>
+      <span class="hint" id="strictHint"></span>
+    </div>
+    <div class="row" id="examples"></div>
+  </div>
+  <div id="warn"></div>
+  <div class="briefhd"><h2>Brief</h2><span class="hint">Edit any field, then hunt again. Every result is scored against this.</span></div>
+  <div class="brief">
+    <div><label for="bDomain">Domain</label><input id="bDomain" placeholder="Enterprise SaaS, AI"></div>
+    <div><label for="bBar">Quality bar</label><input id="bBar" placeholder="Flagship, shipped by top-tier teams"></div>
+    <div><label for="bFocus">Pattern focus</label><input id="bFocus" placeholder="Agent progress, inline suggestions"></div>
+    <div><label for="bInclude">Must include</label><input id="bInclude" placeholder="Video or GIF of the interaction"></div>
+    <div><label for="bExclude">Exclude</label><input id="bExclude" placeholder="Listicles, templates, chatbot-only"></div>
+  </div>
+  <div class="lanes" id="lanes"></div>
+</header>
+</div>
+
+<div class="bar"><div class="wrap">
+  <div class="filters" id="filters"></div>
+</div></div>
+
+<main class="wrap">
+  <div class="stat"><div><strong id="count">0</strong> <span id="countLbl">patterns</span></div><span class="note" id="sampleNote"></span></div>
+  <div class="grid" id="grid"></div>
+  <details class="dropped" id="dropped" hidden><summary></summary><ul></ul></details>
+  <section class="board" id="board" hidden>
+    <div class="row" style="justify-content:space-between"><h2>Your board</h2><div class="row"><button class="btn" id="copyBoard" type="button">Copy as Markdown</button><button class="btn" id="clearBoard" type="button">Clear</button></div></div>
+    <ol id="boardList"></ol>
+  </section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>/^https:\/\//i.test(String(u||''))?String(u):'';
+const norm=u=>{try{const x=new URL(u);return (x.hostname.replace(/^www\./,'')+x.pathname.replace(/\/$/,'')).toLowerCase()}catch{return String(u||'').toLowerCase()}};
+const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return ''}};
+
+const STRICT={strict:{min:80,hint:'Only exact, flagship-grade matches (score 80+).'},balanced:{min:65,hint:'Strong matches (65+), some adjacent craft.'},explore:{min:45,hint:'Wider net (45+) for divergent ideas.'}};
+const EXAMPLES=['Enterprise-grade, flagship AI interaction patterns','Agent progress & human-in-the-loop approval in dev tools','Command palette microinteractions in pro desktop apps','Data table bulk-edit patterns in B2B SaaS','Spatial canvas zoom & selection in design tools','Onboarding that teaches by doing in fintech'];
+const MEDIA=['video','gif','image','live','case-study','article'];
+const MEDIA_LBL={video:'Video',gif:'GIF',image:'Image',live:'Live demo','case-study':'Case study',article:'Write-up'};
+const ARCH=['agent','chat','inline','command','diff','generative','search','canvas','data','voice','onboarding','other'];
+const ARCH_LBL={agent:'Agent run / progress',chat:'Assistant panel',inline:'Inline suggestion',command:'Command palette',diff:'Review & approve',generative:'Generative UI',search:'Answer + citations',canvas:'Spatial canvas',data:'Data & insight',voice:'Voice / multimodal',onboarding:'Onboarding',other:'Interaction'};
+
+/* sample content shown before the first hunt: real links found by web search, marked as sample in the UI */
+const SEED=[
+{id:'s1',title:'Agent Interaction Guidelines',product:'Linear',pattern:'Agents act through the same UI as people',archetype:'agent',summary:'Agents get assignee badges, their actions land in the issue activity feed beside human ones, and Agent Sessions expose reasoning while work runs.',why:'Shipped, enterprise-grade rules for how AI agents live inside a flagship B2B product.',media:['article'],source:'Docs',url:'https://linear.app/developers/aig.md',shipped:true,platform:'web',year:2025,score:94,tags:['agents','transparency','activity feed'],verified:true,lane:'Shipped'},
+{id:'s2',title:'HAX Design Library: guidelines with shipped examples',product:'Microsoft',pattern:'Human–AI interaction guidelines, each with product examples',archetype:'other',summary:'Filterable library pairing each human–AI guideline with patterns and real examples from shipped products.',why:'Primary-source enterprise reference; each pattern links to how a real product does it.',media:['image','article'],source:'Pattern library',url:'https://www.microsoft.com/en-us/haxtoolkit/library/example,guideline,pattern/3,11,13/',shipped:true,platform:'cross',year:2024,score:86,tags:['guidelines','explainability','error recovery'],verified:true,lane:'Craft'},
+{id:'s3',title:'AI UX Playground: patterns with interactive demos',product:'AI UX Playground',pattern:'170+ AI patterns you can click through',archetype:'generative',summary:'Each pattern has a live, interactive demo rather than a static screenshot, so you can feel the interaction.',why:'Live demos of the interaction itself, which suits a motion-first brief.',media:['live'],source:'Pattern library',url:'https://www.aiuxplayground.com/patterns',shipped:false,platform:'web',year:2025,score:78,tags:['interactive demos','catalog'],verified:true,lane:'Motion'},
+{id:'s4',title:'Design Patterns for AI Interfaces',product:'Smashing Magazine',pattern:'Beyond the chat box: task-oriented AI UI',archetype:'inline',summary:'Vitaly Friedman’s survey of AI interface patterns moving from open prompt boxes to structured, task-oriented controls.',why:'Expert teardown with many product screenshots; good for pattern vocabulary.',media:['image','article'],source:'Article',url:'https://www.smashingmagazine.com/2025/07/design-patterns-ai-interfaces/',shipped:false,platform:'cross',year:2025,score:74,tags:['prompting','structured input'],verified:true,lane:'Craft'},
+{id:'s5',title:'How to design for human–agent interaction',product:'Every',pattern:'Delegation, check-ins and handoff with agents',archetype:'agent',summary:'Essay on what changes when software acts on your behalf: delegation, visible progress and when to interrupt the human.',why:'Directly about agent-era interaction models at a senior level.',media:['article'],source:'Article',url:'https://every.to/thesis/how-to-design-for-human-agent-interaction',shipped:false,platform:'cross',year:2025,score:72,tags:['delegation','autonomy'],verified:true,lane:'Craft'},
+{id:'s6',title:'Where should AI sit in your UI?',product:'UX Collective',pattern:'Placement: side panel, inline, overlay',archetype:'chat',summary:'Maps AI placement options, including the on-demand collapsible side panel used by GitHub Copilot and Microsoft Copilot.',why:'Covers the placement decision behind most enterprise copilots.',media:['image','article'],source:'Article',url:'https://uxdesign.cc/where-should-ai-sit-in-your-ui-1710a258390e',shipped:false,platform:'cross',year:2024,score:70,tags:['placement','copilot','side panel'],verified:true,lane:'Craft'}
+];
+
+let S={ask:'Enterprise-grade, flagship AI interaction patterns',strict:'strict',brief:{domain:'Enterprise SaaS & dev tools with AI',bar:'Flagship, shipped by top-tier product teams',focus:'Agent runs, copilots, inline AI, review & approve',include:'Concrete product UI; video or GIF where possible',exclude:'Listicles, templates, chatbot-only demos, AI art'},items:SEED,dropped:[],sample:true,lanes:[],f:{media:[],source:[],arch:[],platform:'',shipped:'',verified:false,q:'',sort:'score',min:0}};
+let pins={};
+try{pins=JSON.parse(localStorage.getItem('ph.pins')||'{}')||{}}catch{}
+const savePins=()=>{try{localStorage.setItem('ph.pins',JSON.stringify(pins))}catch{}};
+const saveLast=()=>{try{localStorage.setItem('ph.last',JSON.stringify({ask:S.ask,strict:S.strict,brief:S.brief,items:S.items,dropped:S.dropped,sample:S.sample}))}catch{}};
+
+/* schematic glyphs: drawn per archetype, not screenshots */
+const G={
+agent:`<rect x="20" y="16" width="120" height="68" rx="6" fill="var(--field)"/>${[0,1,2,3].map(i=>`<circle cx="34" cy="${30+i*14}" r="4" fill="${i<2?'var(--teal)':i==2?'var(--claret)':'var(--line)'}"/><rect x="44" y="${27+i*14}" width="${[70,58,80,40][i]}" height="6" rx="3" fill="${i<3?'var(--ink)':'var(--line)'}" opacity="${i<2?.5:1}"/>`).join('')}<line x1="34" y1="34" x2="34" y2="68" stroke="var(--line)" stroke-width="2"/><rect x="104" y="66" width="30" height="12" rx="4" fill="var(--claret)"/>`,
+chat:`<rect x="14" y="14" width="86" height="72" rx="5" fill="var(--field)"/><rect x="104" y="14" width="42" height="72" rx="5" fill="var(--ink)"/><rect x="110" y="22" width="30" height="8" rx="3" fill="var(--bg)" opacity=".5"/><rect x="116" y="36" width="24" height="10" rx="3" fill="var(--teal)"/><rect x="110" y="52" width="28" height="8" rx="3" fill="var(--bg)" opacity=".5"/><rect x="108" y="72" width="34" height="9" rx="4" fill="var(--bg)"/>${[0,1,2,3].map(i=>`<rect x="22" y="${24+i*13}" width="${[64,50,70,38][i]}" height="6" rx="3" fill="var(--line)"/>`).join('')}`,
+inline:`<rect x="16" y="18" width="128" height="64" rx="6" fill="var(--field)"/>${[0,1,2].map(i=>`<rect x="26" y="${30+i*14}" width="${[96,60,40][i]}" height="6" rx="3" fill="var(--ink)" opacity=".55"/>`).join('')}<rect x="88" y="58" width="44" height="6" rx="3" fill="var(--teal)" opacity=".45"/><rect x="66" y="56" width="2" height="10" fill="var(--claret)"/><rect x="96" y="68" width="36" height="10" rx="3" fill="var(--ink)"/><text x="114" y="76" font-size="7" text-anchor="middle" fill="var(--bg)" font-family="sans-serif">Tab</text>`,
+command:`<rect x="10" y="10" width="140" height="80" rx="5" fill="var(--line)" opacity=".5"/><rect x="30" y="18" width="100" height="66" rx="7" fill="var(--field)"/><rect x="38" y="26" width="84" height="10" rx="3" fill="var(--ink)" opacity=".15"/><rect x="38" y="42" width="84" height="10" rx="3" fill="var(--teal)" opacity=".85"/>${[0,1].map(i=>`<rect x="42" y="${58+i*12}" width="${[54,66][i]}" height="5" rx="2" fill="var(--ink)" opacity=".4"/>`).join('')}<rect x="108" y="44" width="10" height="6" rx="2" fill="var(--field)"/>`,
+diff:`<rect x="14" y="16" width="132" height="68" rx="6" fill="var(--field)"/>${[0,1,2,3,4].map(i=>`<rect x="20" y="${24+i*10}" width="120" height="8" fill="${i==1||i==2?'var(--teal)':i==3?'var(--claret)':'transparent'}" opacity=".22"/><rect x="26" y="${26+i*10}" width="${[70,90,60,80,50][i]}" height="4" rx="2" fill="var(--ink)" opacity=".5"/>`).join('')}<rect x="78" y="74" width="28" height="9" rx="3" fill="var(--ink)"/><rect x="110" y="74" width="30" height="9" rx="3" fill="var(--teal)"/>`,
+generative:`${[[16,16,60,40],[84,16,60,24],[84,46,60,38],[16,62,60,22]].map(([x,y,w,h],i)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="var(--field)" stroke="${i==2?'var(--claret)':'none'}" stroke-dasharray="4 3" stroke-width="1.5"/>`).join('')}<polyline points="24,48 36,36 48,42 60,26 68,30" fill="none" stroke="var(--teal)" stroke-width="2.5"/><rect x="92" y="24" width="30" height="6" rx="3" fill="var(--ink)" opacity=".5"/><path d="M114 58l3 6 6 3-6 3-3 6-3-6-6-3 6-3z" fill="var(--claret)"/>`,
+search:`<rect x="16" y="14" width="128" height="14" rx="7" fill="var(--field)"/><circle cx="26" cy="21" r="3.5" fill="none" stroke="var(--ink)" stroke-width="1.5"/><rect x="16" y="34" width="128" height="52" rx="6" fill="var(--field)"/>${[0,1,2].map(i=>`<rect x="24" y="${42+i*11}" width="${[100,84,92][i]}" height="5" rx="2" fill="var(--ink)" opacity=".5"/>`).join('')}${[0,1,2].map(i=>`<rect x="${24+i*24}" y="74" width="20" height="7" rx="3" fill="var(--teal)" opacity="${1-i*.25}"/>`).join('')}`,
+canvas:`<rect x="10" y="10" width="140" height="80" rx="6" fill="var(--field)"/>${Array.from({length:7},(_,c)=>Array.from({length:4},(_,r)=>`<circle cx="${22+c*20}" cy="${22+r*20}" r="1" fill="var(--line)"/>`).join('')).join('')}<rect x="30" y="26" width="34" height="22" rx="4" fill="var(--teal)" opacity=".8"/><rect x="92" y="50" width="38" height="24" rx="4" fill="var(--ink)" opacity=".7"/><path d="M64 37C80 37 76 62 92 62" fill="none" stroke="var(--claret)" stroke-width="2"/><rect x="88" y="46" width="46" height="32" fill="none" stroke="var(--claret)" stroke-width="1.2"/>`,
+data:`<rect x="14" y="14" width="132" height="72" rx="6" fill="var(--field)"/>${[26,40,22,52,34,46,58].map((h,i)=>`<rect x="${26+i*16}" y="${78-h}" width="10" height="${h}" rx="2" fill="${i==6?'var(--claret)':'var(--teal)'}" opacity="${i==6?1:.55}"/>`).join('')}<rect x="92" y="20" width="48" height="14" rx="4" fill="var(--ink)"/><rect x="96" y="25" width="34" height="4" rx="2" fill="var(--bg)"/>`,
+voice:`<rect x="14" y="14" width="132" height="72" rx="36" fill="var(--field)"/>${Array.from({length:21},(_,i)=>{const h=6+Math.abs(Math.sin(i*.9))*34;return `<rect x="${32+i*4.6}" y="${50-h/2}" width="2.6" height="${h}" rx="1.3" fill="${i>13?'var(--line)':'var(--teal)'}"/>`}).join('')}<circle cx="132" cy="50" r="7" fill="var(--claret)"/>`,
+onboarding:`<rect x="16" y="14" width="128" height="72" rx="6" fill="var(--field)"/><rect x="26" y="26" width="50" height="22" rx="4" fill="var(--teal)" opacity=".85"/><circle cx="51" cy="37" r="20" fill="none" stroke="var(--claret)" stroke-width="2" stroke-dasharray="3 3"/><rect x="82" y="44" width="54" height="26" rx="5" fill="var(--ink)"/><rect x="88" y="51" width="40" height="4" rx="2" fill="var(--bg)" opacity=".7"/><rect x="88" y="59" width="26" height="4" rx="2" fill="var(--bg)" opacity=".4"/>${[0,1,2].map(i=>`<circle cx="${62+i*10}" cy="78" r="2.5" fill="${i==0?'var(--claret)':'var(--line)'}"/>`).join('')}`,
+other:`<rect x="16" y="16" width="128" height="68" rx="6" fill="var(--field)"/><circle cx="56" cy="50" r="18" fill="var(--teal)" opacity=".8"/><rect x="82" y="34" width="50" height="8" rx="3" fill="var(--ink)" opacity=".6"/><rect x="82" y="48" width="36" height="6" rx="3" fill="var(--line)"/><rect x="82" y="60" width="26" height="10" rx="4" fill="var(--claret)"/>`
+};
+const glyph=a=>`<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="160" height="90" fill="var(--bg)"/>${G[a]||G.other}</svg>`;
+
+/* ---------- rendering ---------- */
+function renderStrict(){document.querySelectorAll('#strict button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.strict));$('#strictHint').textContent=STRICT[S.strict].hint}
+function renderBrief(){for(const k of['domain','bar','focus','include','exclude'])$('#b'+k[0].toUpperCase()+k.slice(1)).value=S.brief[k]||''}
+function readBrief(){const o={};for(const k of['domain','bar','focus','include','exclude'])o[k]=$('#b'+k[0].toUpperCase()+k.slice(1)).value.trim();return o}
+function renderLanes(){$('#lanes').innerHTML=S.lanes.map(l=>`<div class="lane ${l.state}"><b>${esc(l.name)}</b><span>${esc(l.msg)}</span></div>`).join('')}
+
+function visible(){
+  const f=S.f,min=Math.max(f.min,S.sample?0:STRICT[S.strict].min);
+  let r=S.items.filter(it=>it.score>=min
+    &&(!f.media.length||f.media.some(m=>(it.media||[]).includes(m)))
+    &&(!f.source.length||f.source.includes(it.source))
+    &&(!f.arch.length||f.arch.includes(it.archetype))
+    &&(!f.platform||it.platform===f.platform)
+    &&(!f.shipped||(f.shipped==='shipped')===!!it.shipped)
+    &&(!f.verified||it.verified)
+    &&(!f.q||[it.title,it.product,it.pattern,it.summary,(it.tags||[]).join(' ')].join(' ').toLowerCase().includes(f.q.toLowerCase())));
+  const by={score:(a,b)=>b.score-a.score,new:(a,b)=>(b.year||0)-(a.year||0)||b.score-a.score,product:(a,b)=>String(a.product).localeCompare(b.product)};
+  return r.sort(by[f.sort]||by.score);
+}
+function chips(key,vals,lbl){return vals.map(v=>`<button type="button" class="chip" data-k="${key}" data-v="${esc(v)}" aria-pressed="${S.f[key].includes(v)}">${esc(lbl?lbl[v]||v:v)}</button>`).join('')}
+function renderFilters(){
+  const present=k=>[...new Set(S.items.flatMap(i=>k==='media'?(i.media||[]):[i[k]]).filter(Boolean))];
+  const media=MEDIA.filter(m=>present('media').includes(m)),srcs=present('source').sort(),arch=ARCH.filter(a=>present('archetype').includes(a));
+  $('#filters').innerHTML=`
+  <input type="search" id="fq" placeholder="Filter results" aria-label="Filter results" value="${esc(S.f.q)}">
+  <div class="grp"><small>Media</small>${chips('media',media,MEDIA_LBL)}</div>
+  <select id="fShip" aria-label="Maturity"><option value="">Shipped + concept</option><option value="shipped">Shipped only</option><option value="concept">Concept only</option></select>
+  <select id="fPlat" aria-label="Platform"><option value="">All platforms</option><option value="web">Web</option><option value="desktop">Desktop</option><option value="mobile">Mobile</option><option value="cross">Cross-platform</option></select>
+  <select id="fSort" aria-label="Sort"><option value="score">Most on-brief</option><option value="new">Newest</option><option value="product">Product A–Z</option></select>
+  <button type="button" class="chip" id="fVer" aria-pressed="${S.f.verified}">Verified links only</button>
+  <div class="grp more" style="flex-basis:100%"><small>Pattern</small>${chips('arch',arch,ARCH_LBL)}</div>
+  <div class="grp" style="flex-basis:100%"><small>Source</small>${chips('source',srcs)}</div>`;
+  $('#fShip').value=S.f.shipped;$('#fPlat').value=S.f.platform;$('#fSort').value=S.f.sort;
+}
+function card(it){
+  const u=safeUrl(it.url),mu=safeUrl(it.mediaUrl);
+  const badges=(it.media||[]).slice(0,3).map(m=>`<span class="badge">${esc(MEDIA_LBL[m]||m)}</span>`).join('');
+  const hostTxt=host(u);
+  return `<article class="card">
+  <a class="vis" ${u?`href="${esc(u)}" target="_blank" rel="noopener"`:''} aria-label="Open ${esc(it.title)}">${glyph(it.archetype)}<div class="badges">${badges}</div><span class="score" title="${esc(it.scoreReason||'Relevance to brief')}">${esc(it.score)}</span><span class="arch">${esc(ARCH_LBL[it.archetype]||'Interaction')} · schematic</span></a>
+  <div class="body">
+    <h3>${esc(it.title)}</h3>
+    <div class="meta">${esc(it.product)}${it.year?' · '+esc(it.year):''} · ${it.shipped?'Shipped':'Concept'} · ${esc(it.source)}${hostTxt?' · '+esc(hostTxt):''} ${it.verified?'<span class="ver">· verified link</span>':''}</div>
+    <p class="sum">${esc(it.summary)}</p>
+    <p class="why"><b>On-brief:</b> ${esc(it.why)}</p>
+    <div class="tags">${(it.tags||[]).slice(0,5).map(t=>`<span>${esc(t)}</span>`).join('')}</div>
+    <div class="acts">
+      ${u?`<a class="open" href="${esc(u)}" target="_blank" rel="noopener">Open source</a>`:''}
+      ${mu&&mu!==u?`<a href="${esc(mu)}" target="_blank" rel="noopener">${(it.media||[]).includes('video')?'Watch':'View media'}</a>`:''}
+      <button type="button" data-pin="${esc(it.id)}" aria-pressed="${!!pins[it.id]}">${pins[it.id]?'Pinned':'Pin'}</button>
+      <button type="button" data-more="${esc(it.id)}">More like this</button>
+    </div>
+  </div></article>`;
+}
+function renderGrid(){
+  const v=visible();
+  $('#count').textContent=v.length;
+  $('#countLbl').textContent=`of ${S.items.length} patterns${S.sample?'':' kept'}`;
+  $('#sampleNote').textContent=S.sample?'Sample board for the example ask; hit Hunt for a live search.':'Cards show a schematic of the pattern type; open the source for the real video, GIF or screens.';
+  $('#grid').innerHTML=v.length?v.map(card).join(''):`<p class="empty">${S.items.length?'No patterns match these filters.':'Nothing on-brief yet. Hunt to start.'}</p>`;
+  const d=$('#dropped');
+  if(S.dropped.length){d.hidden=false;d.querySelector('summary').textContent=`${S.dropped.length} found but dropped as off-brief`;d.querySelector('ul').innerHTML=S.dropped.map(x=>`<li>${esc(x.title)} (${esc(x.product)}) · ${esc(x.score)}: ${esc(x.scoreReason||'below threshold')}</li>`).join('')}else d.hidden=true;
+}
+function renderBoard(){
+  const list=Object.values(pins);
+  $('#board').hidden=!list.length;
+  $('#boardList').innerHTML=list.map(p=>`<li>${safeUrl(p.url)?`<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>`:esc(p.title)} · ${esc(p.product)} <small>(${esc(ARCH_LBL[p.archetype]||'')})</small></li>`).join('');
+}
+function renderAll(){renderStrict();renderFilters();renderGrid();renderBoard();renderLanes();snap()}
+
+/* ---------- Claude ---------- */
+let sample=null,limits={},ctrl=null,busy=false;
+const ITEM_SCHEMA=`{"title":string (specific interaction, not a page title like 'Top 10...'),"product":string (company/product/designer),"pattern":string (the interaction pattern name),"archetype":one of ${JSON.stringify(ARCH)},"summary":string (<=200 chars: what the interaction does, concretely),"why":string (<=140 chars: why it matches THIS brief),"media":array of ${JSON.stringify(MEDIA)} that the source actually contains,"source":one of ["Company blog","Changelog","Docs","YouTube","Vimeo","X","Dribbble","Behance","Mobbin","Page Flows","Figma Community","Awwwards","Case study","Pattern library","Article","Other"],"url":string (https, copied from your search results),"mediaUrl":string|null (direct video/GIF/post URL from search results if different),"shipped":boolean (true only if in a released product),"platform":"web"|"desktop"|"mobile"|"cross","year":number|null,"score":integer 0-100,"scoreReason":string (<=100 chars),"tags":array of up to 5 short strings}`;
+const LANES=[
+ {key:'shipped',name:'Shipped flagships',goal:'Interactions live in released flagship products from top-tier teams. Prefer primary sources: launch posts, changelogs, product docs with screenshots or video, official product pages.'},
+ {key:'motion',name:'Motion & video',goal:'Captured interactions in motion: official demo videos (YouTube/Vimeo), screen recordings and GIFs posted by the designers or companies (X, Dribbble shots with motion, LottieFiles/Rive). Each item must point at a specific video/post.'},
+ {key:'craft',name:'Teardowns & craft',goal:'Deep design teardowns, case studies by the people who designed it, curated flows (Mobbin, Page Flows) and pattern libraries with concrete product examples. No generic trend posts.'}
+];
+function lanePrompt(lane,brief,ask,extra){
+  return `You are a principal product designer building a reference board for a design team. Be ruthless about relevance: the team wants sharp, specific, best-in-class references, never generic content.
+
+ORIGINAL ASK: ${ask}
+BRIEF (every item is judged against this):
+- Domain: ${brief.domain||'(any)'}
+- Quality bar: ${brief.bar||'(best in class)'}
+- Pattern focus: ${brief.focus||'(from the ask)'}
+- Must include: ${brief.include||'(none)'}
+- Exclude: ${brief.exclude||'(none)'}
+${extra?`FOCUS FOR THIS SEARCH: ${extra}\n`:''}
+LANE: ${lane.name}. ${lane.goal}
+
+Search the web (several targeted queries, including site-specific ones where useful) and return up to 8 items. Rules:
+- Each item is ONE specific interaction in ONE specific product, video, shot or case study. Not a listicle, "top N" roundup, generic AI-trends post, template/UI-kit marketplace, SEO content farm, or course landing page.
+- Only use URLs that appeared in your search results. Never construct or guess a URL. If unsure, leave the item out.
+- Prefer recent (last 2 years) and primary sources.
+- Score strictly vs the brief: 90-100 exact pattern match at flagship quality from a top-tier product; 75-89 strong match; 55-74 partial/adjacent; below 55 off-brief. Any Exclude hit caps the score at 40.
+- Fewer excellent items beat many average ones.
+
+Reply with ONLY a JSON array (no prose, no code fence) of objects shaped like:
+${ITEM_SCHEMA}`;
+}
+function parseArr(t){
+  t=String(t||'').replace(/```(json)?/g,'');
+  const s=t.indexOf('['),e=t.lastIndexOf(']');
+  if(s<0||e<=s)throw new Error('No results returned');
+  const a=JSON.parse(t.slice(s,e+1));
+  if(!Array.isArray(a))throw new Error('Bad format');
+  return a;
+}
+function clean(x,lane,srcSet){
+  const media=(Array.isArray(x.media)?x.media:[]).filter(m=>MEDIA.includes(m));
+  const url=safeUrl(x.url);
+  return {id:'r'+Math.random().toString(36).slice(2,9),title:String(x.title||'Untitled').slice(0,140),product:String(x.product||'').slice(0,60),pattern:String(x.pattern||'').slice(0,100),archetype:ARCH.includes(x.archetype)?x.archetype:'other',summary:String(x.summary||'').slice(0,260),why:String(x.why||'').slice(0,180),media:media.length?media:['article'],source:String(x.source||'Other').slice(0,30),url,mediaUrl:safeUrl(x.mediaUrl),shipped:!!x.shipped,platform:['web','desktop','mobile','cross'].includes(x.platform)?x.platform:'cross',year:Number.isFinite(+x.year)&&+x.year>1990?+x.year:null,score:Math.max(0,Math.min(100,Math.round(+x.score||0))),scoreReason:String(x.scoreReason||'').slice(0,140),tags:(Array.isArray(x.tags)?x.tags:[]).slice(0,5).map(t=>String(t).slice(0,30)),verified:!!url&&srcSet.has(norm(url)),lane:lane.name};
+}
+async function runLane(lane,brief,ask,extra,signal){
+  const L=S.lanes.find(l=>l.key===lane.key);
+  L.state='run';L.msg='Searching…';renderLanes();
+  try{
+    const r=await sample(lanePrompt(lane,brief,ask,extra),{webSearch:!!limits.webSearch,modelTier:'default',signal,cache:false});
+    const srcs=(r.sources||[]).map(s=>s.url);
+    const set=new Set(srcs.map(norm));set.hosts=new Set(srcs.map(host));
+    const items=parseArr(r.text).map(x=>clean(x,lane,set)).filter(i=>i.url);
+    L.state='done';L.msg=`${items.length} found · ${srcs.length} sources read`;renderLanes();
+    return items;
+  }catch(e){
+    if(e?.name==='AbortError'||signal.aborted){L.state='err';L.msg='Stopped';renderLanes();return []}
+    L.state='err';L.msg=e?.code==='rate_limited'?'Rate limited, try again shortly':(e?.message||'Failed');renderLanes();
+    if(e?.code==='not_granted')throw e;
+    return [];
+  }
+}
+async function interpret(ask){
+  const b=await sample.json(`Turn this design-inspiration ask into a precise search brief for a principal designer. Keep the user's exact intent and quality bar; do not broaden it. Ask: "${ask}"
+Return JSON: {"domain":string,"bar":string,"focus":string (comma-separated specific interaction patterns to hunt),"include":string,"exclude":string (what would make a result generic or off-brief)}. Each value under 90 characters.`,{modelTier:'quick'});
+  return b&&typeof b==='object'?b:null;
+}
+function merge(lists,keep){
+  const seen=new Map();
+  for(const it of lists.flat()){
+    const k=norm(it.url);
+    const tk=(it.product+'|'+it.pattern).toLowerCase();
+    const prev=seen.get(k)||[...seen.values()].find(p=>(p.product+'|'+p.pattern).toLowerCase()===tk);
+    if(prev){if(it.score>prev.score)Object.assign(prev,{...it,id:prev.id});prev.verified=prev.verified||it.verified;prev.media=[...new Set([...prev.media,...it.media])];continue}
+    seen.set(k,it);
+  }
+  const all=[...(keep||[]),...seen.values()].filter((v,i,a)=>a.findIndex(o=>norm(o.url)===norm(v.url))===i);
+  const min=STRICT[S.strict].min;
+  return {kept:all.filter(i=>i.score>=min),dropped:all.filter(i=>i.score<min)};
+}
+function setBusy(b){busy=b;const g=$('#go');g.textContent=b?'Stop':'Hunt';g.disabled=false}
+async function hunt(opts={}){
+  if(busy){ctrl?.abort();return}
+  if(!sample){showWarn('Live search needs Claude access, which this view doesn’t have. Open the page on claude.ai to hunt.');return}
+  const ask=$('#ask').value.trim()||S.ask;
+  if(!ask)return;
+  S.ask=ask;$('#ask').value=ask;
+  ctrl=new AbortController();setBusy(true);
+  S.lanes=(opts.lanes||LANES).map(l=>({key:l.key,name:l.name,state:'',msg:'Waiting'}));
+  try{
+    let brief=readBrief();
+    if(opts.reinterpret){
+      S.lanes.unshift({key:'brief',name:'Reading the ask',state:'run',msg:'Building a strict brief…'});renderLanes();
+      try{const b=await interpret(ask);if(b){brief={...brief,...Object.fromEntries(Object.entries(b).map(([k,v])=>[k,String(v||'')]))};S.brief=brief;renderBrief()}S.lanes[0].state='done';S.lanes[0].msg='Brief set'}catch(e){S.lanes[0].state='err';S.lanes[0].msg='Used brief as written';if(e?.code==='not_granted')throw e}
+    }
+    renderLanes();
+    const res=await Promise.all((opts.lanes||LANES).map(l=>runLane(l,brief,ask,opts.extra,ctrl.signal)));
+    const {kept,dropped}=merge(res,opts.append?S.items.filter(i=>!S.sample):null);
+    if(!ctrl.signal.aborted||kept.length){
+      if(opts.append){S.items=kept;S.dropped=[...S.dropped,...dropped]}else{S.items=kept;S.dropped=dropped}
+      S.sample=false;S.f={...S.f,media:[],source:[],arch:[]};
+      saveLast();
+    }
+    if(!kept.length&&!ctrl.signal.aborted)showWarn('Nothing cleared the bar. Loosen strictness or edit the brief.');else showWarn('');
+  }catch(e){
+    showWarn(e?.code==='not_granted'?'Claude access wasn’t granted, so live search is off.':(e?.message||'Search failed'));
+  }finally{setBusy(false);renderAll()}
+}
+function showWarn(t){$('#warn').innerHTML=t?`<div class="warn">${esc(t)}</div>`:''}
+
+/* ---------- events ---------- */
+$('#askForm').addEventListener('submit',e=>{e.preventDefault();const changed=$('#ask').value.trim()!==S.lastAsk;S.lastAsk=$('#ask').value.trim();hunt({reinterpret:changed||S.sample})});
+$('#ask').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#askForm').requestSubmit()}});
+$('#strict').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.strict=b.dataset.v;renderAll()});
+$('#examples').innerHTML=EXAMPLES.slice(1,4).map(x=>`<button type="button" class="ex">${esc(x)}</button>`).join('');
+$('#examples').addEventListener('click',e=>{const b=e.target.closest('.ex');if(!b)return;$('#ask').value=b.textContent;S.lastAsk=null;$('#askForm').requestSubmit()});
+for(const id of['bDomain','bBar','bFocus','bInclude','bExclude'])$('#'+id).addEventListener('input',()=>{S.brief=readBrief();snap()});
+$('#filters').addEventListener('click',e=>{
+  const c=e.target.closest('.chip[data-k]');
+  if(c){const a=S.f[c.dataset.k],v=c.dataset.v;S.f[c.dataset.k]=a.includes(v)?a.filter(x=>x!==v):[...a,v];renderFilters();renderGrid();snap();return}
+  if(e.target.id==='fVer'){S.f.verified=!S.f.verified;renderFilters();renderGrid();snap()}
+});
+$('#filters').addEventListener('change',e=>{const m={fShip:'shipped',fPlat:'platform',fSort:'sort'}[e.target.id];if(m){S.f[m]=e.target.value;renderGrid();snap()}});
+$('#filters').addEventListener('input',e=>{if(e.target.id==='fq'){S.f.q=e.target.value;renderGrid();snap()}});
+$('#grid').addEventListener('click',e=>{
+  const p=e.target.closest('[data-pin]');
+  if(p){const it=S.items.find(i=>i.id===p.dataset.pin);if(!it)return;if(pins[it.id])delete pins[it.id];else pins[it.id]={id:it.id,title:it.title,product:it.product,url:it.url,archetype:it.archetype,pattern:it.pattern,summary:it.summary};savePins();renderGrid();renderBoard();return}
+  const m=e.target.closest('[data-more]');
+  if(m){const it=S.items.find(i=>i.id===m.dataset.more);if(!it)return;hunt({append:true,lanes:[LANES[0],LANES[1]],extra:`Find more examples of the same pattern as "${it.pattern}" (${ARCH_LBL[it.archetype]}) seen in ${it.product}, from OTHER top-tier products. Do not return ${it.url}.`});window.scrollTo({top:$('#lanes').offsetTop-20,behavior:'smooth'})}
+});
+$('#copyBoard').addEventListener('click',async e=>{
+  const md=`# ${S.ask}\n\n`+Object.values(pins).map(p=>`- [${p.title}](${p.url}) · ${p.product} · ${ARCH_LBL[p.archetype]||''}\n  ${p.summary}`).join('\n');
+  try{await navigator.clipboard.writeText(md);e.target.textContent='Copied'}catch{e.target.textContent='Copy blocked'}
+  setTimeout(()=>e.target.textContent='Copy as Markdown',1600);
+});
+$('#clearBoard').addEventListener('click',()=>{pins={};savePins();renderGrid();renderBoard()});
+addEventListener('claude:export',e=>e.detail.setRows('#grid',visible().map(i=>({Title:i.title,Product:i.product,Pattern:i.pattern,Type:ARCH_LBL[i.archetype],Media:(i.media||[]).join(', '),Source:i.source,Link:i.url,Shipped:i.shipped?'Yes':'No',Score:String(i.score),'Why on-brief':i.why,Pinned:pins[i.id]?'Yes':''}))));
+
+/* ---------- state ---------- */
+function snap(){window.claude?.hot?.snapshot?.(()=>({ask:$('#ask').value,strict:S.strict,brief:S.brief,items:S.items,dropped:S.dropped,sample:S.sample,f:S.f,lastAsk:S.lastAsk}))}
+function start(d){
+  let last=null;try{last=JSON.parse(localStorage.getItem('ph.last')||'null')}catch{}
+  const src=d&&d.items?d:last;
+  if(src&&Array.isArray(src.items)){S={...S,...src,f:{...S.f,...(src.f||{})},lanes:[]}}
+  S.lastAsk=S.sample?null:S.ask;
+  $('#ask').value=d?.ask??S.ask;renderBrief();renderAll();
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+(async()=>{
+  try{sample=await window.claude?.use?.('sample')}catch{sample=null}
+  if(sample){try{limits=await sample.limits()}catch{limits={}}if(!limits.webSearch)showWarn('Web search isn’t available in this view, so results would come from Claude’s memory and links can’t be verified.')}
+  else showWarn('Live search runs when this page is opened on claude.ai with Claude access. The sample board below still works.');
+})();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Patternhunt</title>
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e8ff59'/%3E%3Ccircle cx='14' cy='14' r='7' fill='none' stroke='%23111' stroke-width='3'/%3E%3Cpath d='M19 19l7 7' stroke='%23111' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brandrow">
+      <a class="logo" href="./">Patternhunt</a>
+      <div class="hdr-acts">
+        <button class="ghost" id="keysBtn" type="button" hidden>API keys</button>
+        <button class="ghost" id="boardBtn" type="button">Board <span id="boardCount">0</span></button>
+      </div>
+    </div>
+    <form id="form" class="search" autocomplete="off">
+      <input id="q" name="q" type="search" placeholder="enterprise-grade flagship AI interaction patterns" aria-label="What are you hunting for?" spellcheck="false">
+      <div class="seg" id="strict" role="group" aria-label="Strictness">
+        <button type="button" data-v="strict" title="Every concept must match; templates, kits and tutorials are dropped">Strict</button>
+        <button type="button" data-v="balanced" title="Most concepts must match">Balanced</button>
+        <button type="button" data-v="explore" title="Any concept matches">Explore</button>
+      </div>
+      <button class="go" id="go" type="submit">Hunt</button>
+    </form>
+    <div class="examples" id="examples"></div>
+    <div class="brief" id="brief" hidden></div>
+    <div class="sources" id="sources"></div>
+  </div>
+</header>
+
+<div class="toolbar" id="toolbar" hidden>
+  <div class="wrap tools">
+    <div class="seg small" id="fMedia" role="group" aria-label="Media type"></div>
+    <div class="chips" id="fSource" aria-label="Source"></div>
+    <div class="right">
+      <input id="fText" type="search" placeholder="Filter" aria-label="Filter results">
+      <label class="range">Min match <input id="fMin" type="range" min="0" max="90" step="5" value="0"><output id="fMinOut">0</output></label>
+      <select id="fSort" aria-label="Sort">
+        <option value="score">Best match</option>
+        <option value="new">Newest</option>
+        <option value="pop">Most popular</option>
+      </select>
+      <div class="seg small" id="fSize" role="group" aria-label="Card size">
+        <button type="button" data-v="s">S</button><button type="button" data-v="m">M</button><button type="button" data-v="l">L</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="stat" id="stat"></div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty">
+    <h1>Find the exact interaction, in motion.</h1>
+    <p>Real videos, GIFs and shots from flagship changelogs, Are.na, Dribbble, Behance, YouTube, Vimeo, Reddit and product launches. Every result must match every concept in your ask. Use <code>"exact phrase"</code> to force a term and <code>-word</code> to exclude one.</p>
+  </div>
+</main>
+
+<div class="lightbox" id="lb" hidden>
+  <div class="lb-media" id="lbMedia"></div>
+  <aside class="lb-side">
+    <button class="lb-x" id="lbClose" type="button" aria-label="Close">×</button>
+    <div class="lb-meta" id="lbMeta"></div>
+    <h2 id="lbTitle"></h2>
+    <div class="why" id="lbWhy"></div>
+    <p class="lb-desc" id="lbDesc"></p>
+    <div class="lb-acts">
+      <a class="btn primary" id="lbOpen" target="_blank" rel="noopener noreferrer">Open source</a>
+      <button class="btn" id="lbPin" type="button">Pin</button>
+      <button class="btn" id="lbSimilar" type="button">Hunt similar</button>
+    </div>
+    <div class="lb-nav"><button class="btn" id="lbPrev" type="button">← Prev</button><button class="btn" id="lbNext" type="button">Next →</button></div>
+  </aside>
+</div>
+
+<aside class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <h2>Board</h2>
+    <div>
+      <button class="btn" id="copyMd" type="button">Copy Markdown</button>
+      <button class="btn" id="dlJson" type="button">Download JSON</button>
+      <button class="btn" id="closeDrawer" type="button">Close</button>
+    </div>
+  </div>
+  <div class="board" id="board"></div>
+</aside>
+
+<dialog id="keys">
+  <form method="dialog" id="keysForm">
+    <h2>API keys</h2>
+    <p>Optional. Without them you still get changelogs, Are.na and Reddit. Keys stay in this browser only and go straight to each API.</p>
+    <label>YouTube Data API key <input id="kYt" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>
+    <small>Google Cloud console → enable “YouTube Data API v3” → Credentials → API key. Free: about 95 hunts a day. Restrict it to this site’s address.</small>
+    <label>Vimeo access token <input id="kVimeo" autocomplete="off" spellcheck="false"></label>
+    <small>developer.vimeo.com/apps → new app → token with “public” scope. Free.</small>
+    <div class="row"><button class="btn primary" value="save">Save</button><button class="btn" value="cancel" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

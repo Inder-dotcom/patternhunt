@@ -1,0 +1,16 @@
+{
+  "name": "patternhunt",
+  "version": "1.0.0",
+  "description": "Ultra-focused UX/UI interaction pattern finder: real GIFs, videos and shots from free APIs, ranked locally.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js",
+    "demo": "node --import ./test/mock-fetch.mjs server.js"
+  }
+}

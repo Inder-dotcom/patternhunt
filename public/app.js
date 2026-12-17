@@ -1,0 +1,371 @@
+const $ = s => document.querySelector(s);
+const h = (tag, props = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null) el.append(k);
+  return el;
+};
+const safe = u => (/^https?:\/\//i.test(u || '') ? u : null);
+const MEDIA_LBL = { video: 'VIDEO', embed: 'VIDEO', gif: 'GIF', image: 'IMAGE' };
+const EXAMPLES = [
+  'enterprise-grade flagship AI interaction patterns',
+  'agent progress and human-in-the-loop approval',
+  'command palette microinteractions desktop',
+  'data table bulk edit B2B',
+  'infinite canvas zoom and selection',
+  'AI search answer with citations',
+  'fintech mobile onboarding -template',
+];
+
+// Keys entered in the hosted build (no server) live in this browser only.
+let keys = {};
+try { keys = JSON.parse(localStorage.getItem('ph.keys') || '{}') || {}; } catch {}
+globalThis.__PH_ENV = keys;
+// Server mode when the Node API answers; otherwise (GitHub Pages) run the hunt in the browser.
+const MODE = fetch('api/health').then(r => (r.ok ? r.json() : null)).catch(() => null);
+let staticLib = null;
+const loadStatic = () => (staticLib ||= import('./lib/static.js'));
+
+const S = {
+  items: [], byId: new Map(), run: 0, plan: null, sources: [], status: {}, busy: false, es: null, startedAt: 0, doneInfo: null,
+  strict: 'strict',
+  f: { media: 'all', sources: new Set(), text: '', min: 0, sort: 'score' },
+  size: 'm',
+};
+let pins = {};
+try { pins = JSON.parse(localStorage.getItem('ph.pins') || '{}') || {}; } catch {}
+try { S.size = localStorage.getItem('ph.size') || 'm'; S.strict = localStorage.getItem('ph.strict') || 'strict'; } catch {}
+const savePins = () => { try { localStorage.setItem('ph.pins', JSON.stringify(pins)); } catch {} renderBoardCount(); };
+
+/* ---------- masonry: row-span per card, order preserved ---------- */
+const grid = $('#grid');
+const ROW = 4;
+const ro = new ResizeObserver(entries => {
+  for (const e of entries) {
+    const card = e.target;
+    card.style.gridRowEnd = `span ${Math.ceil((card.getBoundingClientRect().height + 14) / ROW)}`;
+  }
+});
+
+/* ---------- video autoplay only while visible ---------- */
+const io = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    const v = e.target;
+    if (e.isIntersecting) { if (!v.src && v.dataset.src) v.src = v.dataset.src; v.play().catch(() => {}); }
+    else v.pause();
+  }
+}, { rootMargin: '200px', threshold: 0.25 });
+
+function dropCard(it) {
+  // Media failed to load (hotlink-blocked, 404): remove it from results entirely.
+  it.broken = true;
+  it.el?.remove();
+  render();
+}
+
+function mediaEl(it) {
+  const m = it.media, wrap = h('div', { class: 'm' });
+  if (m.w && m.h) wrap.style.setProperty('--ar', `${m.w}/${m.h}`);
+  const ready = () => wrap.classList.add('ready');
+  if (m.type === 'video') {
+    const v = h('video', { muted: true, loop: true, playsinline: true, preload: 'metadata', poster: safe(m.poster) });
+    v.muted = true; v.dataset.src = m.src;
+    v.addEventListener('loadeddata', ready, { once: true });
+    v.addEventListener('error', () => (m.poster ? (v.replaceWith(img(m.poster)), 0) : dropCard(it)), { once: true });
+    if (m.poster) { const pre = new Image(); pre.referrerPolicy = 'no-referrer'; pre.onload = ready; pre.src = m.poster; }
+    io.observe(v);
+    wrap.append(v);
+  } else if (m.type === 'embed') {
+    wrap.style.setProperty('--ar', '16/9');
+    if (m.poster) wrap.append(img(m.poster, true)); else ready();
+    wrap.append(h('div', { class: 'play' }));
+  } else {
+    wrap.append(img(m.src));
+  }
+  function img(src, isPoster) {
+    const i = h('img', { loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', alt: it.title || '' });
+    i.addEventListener('load', () => {
+      if (i.naturalWidth < 80 || (isPoster && i.naturalWidth === 120 && i.naturalHeight === 90)) return dropCard(it); // YouTube "missing" thumb
+      ready();
+    }, { once: true });
+    i.addEventListener('error', () => dropCard(it), { once: true });
+    i.src = src;
+    return i;
+  }
+  return wrap;
+}
+
+function cardEl(it) {
+  const t = it.media.type;
+  const pin = h('button', { class: 'pin', type: 'button', 'aria-pressed': String(!!pins[it.id]), text: pins[it.id] ? 'Pinned' : 'Pin', onclick: e => { e.stopPropagation(); togglePin(it); } });
+  const why = h('div', { class: 'why' }, (it.why || []).slice(0, 4).map(w => h('span', { text: w })), it.brand ? h('span', { class: 'brand', text: it.brand }) : null);
+  const card = h('article', { class: 'card', tabindex: '0', onclick: () => openLb(it), onkeydown: e => { if (e.key === 'Enter') openLb(it); } },
+    mediaEl(it),
+    h('span', { class: `badge ${t === 'gif' ? 'g' : t === 'image' ? '' : 'v'}`, text: MEDIA_LBL[t] }),
+    h('span', { class: 'score', title: 'Match to your brief', text: it.score }),
+    pin,
+    h('div', { class: 'info' },
+      h('h3', { text: it.title || '(untitled)' }),
+      h('div', { class: 'meta', text: [it.source, it.author && it.author !== it.source ? it.author : null, year(it.date)].filter(Boolean).join(' · ') }),
+      why));
+  ro.observe(card);
+  return card;
+}
+const year = d => { const t = Date.parse(d || ''); return Number.isNaN(t) ? '' : new Date(t).getFullYear(); };
+
+/* ---------- filtering + render ---------- */
+function mediaKind(it) { return it.media.type === 'embed' ? 'video' : it.media.type; }
+function visible() {
+  const f = S.f, q = f.text.toLowerCase();
+  const r = S.items.filter(it => !it.broken
+    && (f.media === 'all' || mediaKind(it) === f.media)
+    && (!f.sources.size || f.sources.has(it.source))
+    && it.score >= f.min
+    && (!q || `${it.title} ${it.author} ${it.source} ${it.desc}`.toLowerCase().includes(q)));
+  const by = {
+    score: (a, b) => b.score - a.score,
+    new: (a, b) => (Date.parse(b.date || 0) || 0) - (Date.parse(a.date || 0) || 0) || b.score - a.score,
+    pop: (a, b) => (b.pop || 0) - (a.pop || 0) || b.score - a.score,
+  };
+  return r.sort(by[f.sort] || by.score);
+}
+
+function render() {
+  const v = visible();
+  const want = new Set(v.map(i => i.id));
+  for (const it of S.items) if (it.el && !want.has(it.id)) it.el.remove();
+  // Re-append in order; existing nodes move (videos keep playing state), new ones are created.
+  const frag = document.createDocumentFragment();
+  for (const it of v) { it.el ||= cardEl(it); frag.append(it.el); }
+  grid.append(frag);
+  $('#empty').hidden = !!S.items.length || S.busy;
+  $('#toolbar').hidden = !S.items.length;
+  $('#examples').hidden = !!S.items.length || S.busy;
+  renderFilters();
+  renderStat(v.length);
+}
+
+function renderStat(n) {
+  const live = S.items.filter(i => !i.broken);
+  const vids = live.filter(i => mediaKind(i) === 'video').length, gifs = live.filter(i => i.media.type === 'gif').length;
+  const d = S.doneInfo;
+  $('#stat').replaceChildren(
+    h('span', {}, h('b', { text: n }), ` shown of ${live.length} on-brief · ${vids} video · ${gifs} GIF · ${live.length - vids - gifs} image`),
+    h('span', { text: S.busy ? `Searching… ${((Date.now() - S.startedAt) / 1000).toFixed(1)}s` : d ? `${d.total} scanned, ${d.kept} kept in ${(d.ms / 1000).toFixed(1)}s${d.cached ? ' (cached)' : ''}` : '' }),
+  );
+}
+
+function renderFilters() {
+  const live = S.items.filter(i => !i.broken);
+  const cnt = k => k === 'all' ? live.length : live.filter(i => mediaKind(i) === k).length;
+  $('#fMedia').replaceChildren(...['all', 'video', 'gif', 'image'].map(k =>
+    h('button', { type: 'button', 'aria-pressed': String(S.f.media === k), onclick: () => { S.f.media = k; render(); } }, k === 'all' ? 'All' : k === 'gif' ? 'GIF' : k[0].toUpperCase() + k.slice(1), h('small', { text: cnt(k) }))));
+  const srcCount = {};
+  for (const i of live) srcCount[i.source] = (srcCount[i.source] || 0) + 1;
+  $('#fSource').replaceChildren(...Object.entries(srcCount).sort((a, b) => b[1] - a[1]).map(([s, c]) =>
+    h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.f.sources.has(s)), onclick: () => { S.f.sources.has(s) ? S.f.sources.delete(s) : S.f.sources.add(s); render(); } }, s, h('small', { text: c }))));
+}
+
+function renderBrief() {
+  const p = S.plan, el = $('#brief');
+  if (!p) { el.hidden = true; return; }
+  el.hidden = false;
+  el.replaceChildren(...[
+    p.hard.length ? h('div', { class: 'grp' }, 'Must match', p.hard.map(g => h('span', { class: 'tag must', title: `Any of: ${g.syn.join(', ')}`, text: g.name }))) : null,
+    p.soft.length ? h('div', { class: 'grp' }, 'Boosts', p.soft.map(g => h('span', { class: 'tag', text: g.name }))) : null,
+    p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts top-tier products and shipped work; penalises concepts, kits and templates', text: 'Flagship bar' })) : null,
+    p.media.length ? h('div', { class: 'grp' }, 'Prefers', p.media.map(m => h('span', { class: 'tag', text: m }))) : null,
+    p.not.length ? h('div', { class: 'grp' }, 'Excludes', p.not.map(n => h('span', { class: 'tag not', text: n }))) : null,
+    h('div', { class: 'grp', title: p.queries.join(' | ') }, `${p.queries.length} search phrasings`),
+  ].filter(Boolean));
+}
+
+function renderSources() {
+  $('#sources').replaceChildren(...S.sources.map(s => {
+    const st = S.status[s.key] || {};
+    const cls = !s.enabled ? 'off' : st.state || '';
+    const label = !s.enabled ? (staticLib ? "needs key" : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : '';
+    return h('span', { class: `src ${cls}`, title: st.error || (s.enabled ? '' : `Set ${s.needs} in .env to enable`) },
+      h('i'), s.name,
+      st.state === 'ok' ? h('b', { text: `${st.kept}/${st.found}` }) : null,
+      st.ms ? `${(st.ms / 1000).toFixed(1)}s` : null,
+      label ? h('span', { text: label.length > 40 ? label.slice(0, 40) + '…' : label }) : null);
+  }));
+}
+
+/* ---------- search ---------- */
+function setBusy(b) {
+  S.busy = b;
+  const g = $('#go');
+  g.textContent = b ? 'Stop' : 'Hunt';
+  g.classList.toggle('busy', b);
+}
+let tick;
+function hunt(q) {
+  q = (q ?? $('#q').value).trim();
+  if (!q) { $('#q').focus(); return; }
+  if (S.es) S.es.close();
+  $('#q').value = q;
+  const url = new URL(location.href);
+  url.searchParams.set('q', q); url.searchParams.set('s', S.strict);
+  history.replaceState(null, '', url);
+  for (const it of S.items) it.el?.remove();
+  S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null;
+  S.f.sources.clear(); S.f.text = ''; $('#fText').value = '';
+  S.startedAt = Date.now();
+  setBusy(true); render();
+  clearInterval(tick); tick = setInterval(() => renderStat(visible().length), 200);
+  const on = {
+    plan: d => { S.plan = d; renderBrief(); },
+    sources: d => { S.sources = d; renderSources(); },
+    status: d => { S.status[d.key] = d; renderSources(); },
+    items: d => { for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); } render(); },
+    done: d => { S.doneInfo = d; finish(); },
+  };
+  const run = ++S.run;
+  MODE.then(async health => {
+    if (run !== S.run) return;
+    if (health) {
+      const es = new EventSource(`api/hunt?q=${encodeURIComponent(q)}&strict=${S.strict}`);
+      S.es = es;
+      for (const ev of Object.keys(on)) es.addEventListener(ev, e => on[ev](JSON.parse(e.data)));
+      es.addEventListener('error', () => { if (S.busy) finish(); });
+    } else {
+      const lib = await loadStatic();
+      lib.runHunt(q, S.strict, lib.sources, (ev, d) => { if (run === S.run) on[ev](d); }, { timeout: 12000 })
+        .catch(() => { if (run === S.run) finish(); });
+    }
+  });
+}
+function finish() {
+  S.run++;
+  S.es?.close(); S.es = null;
+  clearInterval(tick);
+  setBusy(false); render();
+}
+
+/* ---------- lightbox ---------- */
+let lbItem = null;
+function openLb(it) {
+  lbItem = it;
+  const m = it.media, box = $('#lbMedia');
+  let node;
+  if (m.type === 'embed' && m.provider === 'youtube') node = h('iframe', { src: `https://www.youtube-nocookie.com/embed/${m.id}?autoplay=1&mute=1&rel=0&modestbranding=1`, allow: 'autoplay; fullscreen; picture-in-picture', allowfullscreen: true, title: it.title });
+  else if (m.type === 'embed' && m.provider === 'vimeo') node = h('iframe', { src: `https://player.vimeo.com/video/${m.id}?autoplay=1&muted=1`, allow: 'autoplay; fullscreen; picture-in-picture', allowfullscreen: true, title: it.title });
+  else if (m.type === 'video') { node = h('video', { src: m.src, controls: true, autoplay: true, loop: true, muted: true, playsinline: true, poster: safe(m.poster) }); node.muted = true; }
+  else node = h('img', { src: m.src, referrerpolicy: 'no-referrer', alt: it.title || '' });
+  box.replaceChildren(node);
+  $('#lbMeta').textContent = [it.source, it.author !== it.source ? it.author : null, year(it.date), it.origin, `match ${it.score}`].filter(Boolean).join(' · ');
+  $('#lbTitle').textContent = it.title || '(untitled)';
+  $('#lbWhy').replaceChildren(...(it.why || []).map(w => h('span', { text: w })), it.brand ? h('span', { class: 'brand', text: it.brand }) : '');
+  $('#lbDesc').textContent = (it.desc || '').slice(0, 1200);
+  const open = $('#lbOpen');
+  if (safe(it.url)) { open.href = it.url; open.hidden = false; } else open.hidden = true;
+  updateLbPin();
+  $('#lb').hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+function closeLb() { $('#lb').hidden = true; $('#lbMedia').replaceChildren(); document.body.style.overflow = ''; lbItem = null; }
+function stepLb(d) { const v = visible(); const i = v.indexOf(lbItem); if (i < 0) return; const n = v[(i + d + v.length) % v.length]; if (n) openLb(n); }
+function updateLbPin() { const b = $('#lbPin'); const on = !!(lbItem && pins[lbItem.id]); b.textContent = on ? 'Pinned' : 'Pin'; b.setAttribute('aria-pressed', String(on)); }
+$('#lbClose').onclick = closeLb;
+$('#lbPrev').onclick = () => stepLb(-1);
+$('#lbNext').onclick = () => stepLb(1);
+$('#lbPin').onclick = () => lbItem && togglePin(lbItem);
+$('#lbSimilar').onclick = () => {
+  if (!lbItem) return;
+  const base = S.plan?.hard?.map(g => g.name).join(' ') || '';
+  const extra = lbItem.brand || (lbItem.why || []).find(w => !base.includes(w)) || '';
+  closeLb(); hunt(`${base} ${extra}`.trim());
+};
+$('#lb').addEventListener('click', e => { if (e.target.id === 'lb' || e.target.id === 'lbMedia') closeLb(); });
+addEventListener('keydown', e => {
+  if ($('#lb').hidden) { if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); } return; }
+  if (e.key === 'Escape') closeLb();
+  if (e.key === 'ArrowRight') stepLb(1);
+  if (e.key === 'ArrowLeft') stepLb(-1);
+  if (e.key.toLowerCase() === 'p') lbItem && togglePin(lbItem);
+});
+
+/* ---------- board ---------- */
+function togglePin(it) {
+  if (pins[it.id]) delete pins[it.id];
+  else pins[it.id] = { id: it.id, title: it.title, url: it.url, source: it.source, author: it.author, media: it.media, score: it.score, query: S.plan?.ask || '', pinnedAt: new Date().toISOString() };
+  savePins();
+  const b = it.el?.querySelector('.pin');
+  if (b) { b.setAttribute('aria-pressed', String(!!pins[it.id])); b.textContent = pins[it.id] ? 'Pinned' : 'Pin'; }
+  updateLbPin();
+  if (!$('#drawer').hidden) renderBoard();
+}
+function renderBoardCount() { $('#boardCount').textContent = Object.keys(pins).length; }
+function renderBoard() {
+  const list = Object.values(pins).sort((a, b) => b.pinnedAt.localeCompare(a.pinnedAt));
+  $('#board').replaceChildren(...(list.length ? list.map(p => {
+    const thumb = p.media.type === 'embed' || p.media.type === 'video' ? p.media.poster : p.media.src;
+    return h('div', { class: 'bi' },
+      thumb ? h('img', { src: thumb, referrerpolicy: 'no-referrer', loading: 'lazy', alt: '' }) : null,
+      h('div', {}, safe(p.url) ? h('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer', text: p.title || p.url }) : p.title,
+        h('br'), h('small', { text: `${p.source}${p.query ? ` · “${p.query}”` : ''} ` }),
+        h('button', { type: 'button', text: 'Remove', onclick: () => { delete pins[p.id]; savePins(); renderBoard(); } })));
+  }) : [h('p', { class: 'empty', text: 'Pin results to collect them here.' })]));
+}
+$('#boardBtn').onclick = () => { renderBoard(); $('#drawer').hidden = false; };
+$('#closeDrawer').onclick = () => { $('#drawer').hidden = true; };
+$('#copyMd').onclick = async e => {
+  const md = Object.values(pins).map(p => {
+    const src = p.media.type === 'embed' ? p.url : p.media.src;
+    return `- [${p.title || 'Untitled'}](${p.url}) — ${p.source}${p.author ? `, ${p.author}` : ''}\n  ${p.media.type === 'image' || p.media.type === 'gif' ? `![](${src})` : `media: ${src}`}`;
+  }).join('\n');
+  try { await navigator.clipboard.writeText(md); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy failed'; }
+  setTimeout(() => { e.target.textContent = 'Copy Markdown'; }, 1500);
+};
+$('#dlJson').onclick = () => {
+  const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(Object.values(pins), null, 2)], { type: 'application/json' })), download: 'patternhunt-board.json' });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+/* ---------- controls ---------- */
+$('#form').addEventListener('submit', e => { e.preventDefault(); if (S.busy) { S.es?.close(); finish(); } else hunt(); });
+function renderStrict() { for (const b of $('#strict').children) b.setAttribute('aria-pressed', String(b.dataset.v === S.strict)); }
+$('#strict').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  S.strict = b.dataset.v; try { localStorage.setItem('ph.strict', S.strict); } catch {}
+  renderStrict();
+  if ($('#q').value.trim()) hunt();
+});
+function renderSize() { document.body.className = `size-${S.size}`; for (const b of $('#fSize').children) b.setAttribute('aria-pressed', String(b.dataset.v === S.size)); }
+$('#fSize').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.size = b.dataset.v; try { localStorage.setItem('ph.size', S.size); } catch {} renderSize(); });
+$('#fText').addEventListener('input', e => { S.f.text = e.target.value; render(); });
+$('#fMin').addEventListener('input', e => { S.f.min = +e.target.value; $('#fMinOut').textContent = e.target.value; render(); });
+$('#fSort').addEventListener('change', e => { S.f.sort = e.target.value; render(); });
+$('#examples').replaceChildren(...EXAMPLES.map(x => h('button', { type: 'button', text: x, onclick: () => hunt(x) })));
+
+renderStrict(); renderSize(); renderBoardCount();
+MODE.then(async health => {
+  if (!health) {
+    $('#keysBtn').hidden = false;
+    const lib = await loadStatic();
+    health = { sources: lib.sources.map(s => ({ key: s.key, name: s.name, enabled: s.enabled(), needs: s.needs })) };
+  }
+  if (!S.sources.length) { S.sources = health.sources; renderSources(); }
+});
+$('#keysBtn').onclick = () => { $('#kYt').value = keys.YOUTUBE_API_KEY || ''; $('#kVimeo').value = keys.VIMEO_TOKEN || ''; $('#keys').showModal(); };
+$('#keys').addEventListener('close', async () => {
+  if ($('#keys').returnValue !== 'save') return;
+  for (const k of Object.keys(keys)) delete keys[k]; // same object the sources read
+  if ($('#kYt').value.trim()) keys.YOUTUBE_API_KEY = $('#kYt').value.trim();
+  if ($('#kVimeo').value.trim()) keys.VIMEO_TOKEN = $('#kVimeo').value.trim();
+  try { localStorage.setItem('ph.keys', JSON.stringify(keys)); } catch {}
+  const lib = await loadStatic();
+  S.sources = lib.sources.map(s => ({ key: s.key, name: s.name, enabled: s.enabled(), needs: s.needs }));
+  renderSources();
+});
+const params = new URLSearchParams(location.search);
+if (params.get('s')) { S.strict = params.get('s'); renderStrict(); }
+if (params.get('q')) hunt(params.get('q')); else $('#q').focus();
