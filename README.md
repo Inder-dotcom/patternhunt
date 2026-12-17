@@ -2,6 +2,8 @@
 
 Type a precise ask, get **real GIFs, videos and shots** of that exact interaction, ranked by how well they match. No LLM calls: query understanding and ranking run locally, and every source is a free API.
 
+!["flagship ai interaction patterns" on the live site](docs/screenshot.png)
+
 **Live:** https://inder-dotcom.github.io/patternhunt/
 
 ```
