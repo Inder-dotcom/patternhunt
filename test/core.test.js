@@ -33,10 +33,10 @@ test('strict drops off-brief and template content, keeps exact matches', () => {
 });
 
 test('balanced lets partial matches through; explore lets one concept through', () => {
-  const t = mk({ title: 'Agent run timeline' });
+  const t = mk({ title: 'Agent run timeline UI' });
   assert.equal(scoreItem(t, buildPlan('agent code review', 'strict')), null);
   assert.equal(scoreItem(t, buildPlan('agent code review', 'balanced')), null); // 1/3 < 60%
-  assert.ok(scoreItem(mk({ title: 'Agent code timeline' }), buildPlan('agent code review', 'balanced')));
+  assert.ok(scoreItem(mk({ title: 'Agent code timeline UI' }), buildPlan('agent code review', 'balanced')));
   assert.ok(scoreItem(t, buildPlan('agent code review', 'explore')));
 });
 
@@ -133,4 +133,15 @@ test('changelog pages without feeds are read section by section', async () => {
   assert.equal(e.length, 2);
   assert.deepEqual([e[0].title, e[0].url, e[0].media.type, e[0].date], ['Agents in Linear', 'https://linear.app/changelog#agents', 'video', '2026-11-02']);
   assert.equal(e[1].media.src, 'https://cdn.x.com/cmdk.gif');
+});
+
+test('live-data regressions, round 2', () => {
+  const table = buildPlan('data table bulk edit B2B');
+  assert.equal(scoreItem(mk({ title: 'Flipping Pages: New Linux vulnerability in nf_tables', sourceKey: 'hn', media: { type: 'image', src: 'https://x/a.png' } }), table), null);
+  assert.equal(scoreItem(mk({ title: 'A hackable AI assistant using a single SQLite table', sourceKey: 'hn', media: { type: 'image', src: 'https://x/a.png' } }), table), null);
+  assert.ok(scoreItem(mk({ title: 'Bulk actions in the data table', sourceKey: 'feeds', context: 'Resend', media: { type: 'image', src: 'https://x/a.png' } }), table));
+  const ai = buildPlan('flagship ai interaction patterns');
+  assert.equal(scoreItem(mk({ title: 'QuiverAI Arrow 2.5 now available on AI Gateway', sourceKey: 'feeds', media: { type: 'video', src: 'https://x/a.mp4' } }), ai), null);
+  const cmd = buildPlan('command palette');
+  assert.equal(scoreItem(mk({ title: '🐞 Fixes', context: 'Raycast', sourceKey: 'feeds' }), cmd), null);
 });
