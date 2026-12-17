@@ -2,6 +2,8 @@
 
 Type a precise ask, get **real GIFs, videos and shots** of that exact interaction, ranked by how well they match. No LLM calls: query understanding and ranking run locally, and every source is a free API.
 
+**Live:** https://inder-dotcom.github.io/patternhunt/
+
 ```
 npm start            # http://localhost:4173  (Node 20+, zero dependencies)
 npm run demo         # offline demo with mocked APIs
@@ -40,6 +42,16 @@ Query syntax: `"exact phrase"` forces a concept; `-word` excludes it.
 ## Speed
 
 Sources run in parallel and results stream in as each one returns (most land within a second). Hunts are cached for 20 minutes, API responses for hours, and unfurled pages for a day. The Brave free tier allows 1 request per second, so its 3 calls take about 2 seconds.
+
+## Hosted build (GitHub Pages)
+
+`.github/workflows/pages.yml` runs on every push and every 6 hours. It:
+1. Runs the unit tests.
+2. Crawls the changelogs into `data/index.json`.
+3. Runs `scripts/smoke.mjs` against the real APIs and prints the top results for sample searches.
+4. Deploys `site/`.
+
+On Pages the hunt runs in the visitor's browser. Changelogs, Are.na and Reddit work without keys; YouTube and Vimeo use keys entered under **API keys**, which stay in that browser. Brave (Dribbble/Behance) and Hacker News need the Node server. Add `YOUTUBE_API_KEY`, `BRAVE_API_KEY` or `VIMEO_TOKEN` as repository secrets to include them in the CI smoke test.
 
 ## Notes
 
