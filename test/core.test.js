@@ -145,3 +145,9 @@ test('live-data regressions, round 2', () => {
   const cmd = buildPlan('command palette');
   assert.equal(scoreItem(mk({ title: '🐞 Fixes', context: 'Raycast', sourceKey: 'feeds' }), cmd), null);
 });
+
+test('channel names only vouch with strong UI terms', () => {
+  const table = buildPlan('data table bulk edit B2B');
+  assert.equal(scoreItem(mk({ title: 'red velvet with candied kumquats', context: 'Kitchen table design' }), table), null);
+  assert.ok(scoreItem(mk({ title: '⌘K', context: 'Command palette' }), buildPlan('command palette')));
+});
