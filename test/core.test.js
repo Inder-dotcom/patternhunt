@@ -97,3 +97,40 @@ test('are.na: gif originals, media embeds, text blocks dropped', () => {
   assert.equal(arenaBlock({ id: 2, class: 'Media', source: { url: 'https://vimeo.com/1234567' }, image: { display: { url: 'https://x/t.jpg' } } }, '').media.provider, 'vimeo');
   assert.equal(arenaBlock({ id: 3, class: 'Text', content: 'hi' }, ''), null);
 });
+
+test('live-data regressions: non-UI posts and off-domain hits are dropped', () => {
+  const ai = buildPlan('enterprise grade flagship AI interaction patterns');
+  assert.equal(scoreItem(mk({ title: 'Inside the 100 fastest-growing AI companies on Stripe: Insights from our data', sourceKey: 'feeds', media: { type: 'image', src: 'https://images.ctfassets.net/x/Index.png' } }), ai), null);
+  assert.equal(scoreItem(mk({ title: 'Google Chrome silently installs a 4 GB AI model on your device', sourceKey: 'hn' }), ai), null);
+  assert.ok(scoreItem(mk({ title: 'Cloud Agent Canvases', sourceKey: 'feeds', media: { type: 'video', src: 'https://cursor.com/a.mp4' } }), ai), 'changelog video counts as UI evidence');
+  const table = buildPlan('data table bulk edit B2B');
+  assert.equal(scoreItem(mk({ title: 'Seasons of the Monastic Table', context: 'Table' }), table), null);
+  assert.ok(scoreItem(mk({ title: 'Data grid bulk edit interaction', context: 'Tables' }), table));
+  const cmd = buildPlan('command palette microinteractions desktop');
+  assert.ok(scoreItem(mk({ title: 'Textual Adds a Command Palette', sourceKey: 'hn' }), cmd));
+});
+
+test('3+ concept asks need all but one in strict', () => {
+  const p = buildPlan('agent progress human in the loop approval');
+  assert.equal(p.hard.length, 3);
+  assert.ok(scoreItem(mk({ title: 'Agent run progress timeline UI' }), p));
+  assert.equal(scoreItem(mk({ title: 'Agent UI' }), p), null);
+});
+
+test('real product footage outranks a link-preview card', () => {
+  const p = buildPlan('ai agent ui');
+  const card = scoreItem(mk({ title: 'Agents window UI', media: { type: 'image', src: 'https://x.com/assets/opengraph-changelog-may.png' } }), p);
+  const shot = scoreItem(mk({ title: 'Agents window UI', media: { type: 'image', src: 'https://x.com/assets/agents-window.png' } }), p);
+  assert.ok(shot.score > card.score);
+  assert.ok(card.flags.includes('preview card'));
+});
+
+test('changelog pages without feeds are read section by section', async () => {
+  const { parsePage } = await import('../lib/sources/feeds.js');
+  const html = `<h1>Changelog</h1><h2 id="agents">Agents in Linear</h2><time datetime="2026-11-02"></time><p>Assign issues.</p><video src="/v/agents.mp4"></video>
+  <h2>Tiny fix</h2><p>No media here</p><h3 id="cmdk">Command menu</h3><img src="https://cdn.x.com/icon.svg" class="icon"><img src="https://cdn.x.com/cmdk.gif">`;
+  const e = parsePage(html, { name: 'Linear', url: 'https://linear.app/changelog' });
+  assert.equal(e.length, 2);
+  assert.deepEqual([e[0].title, e[0].url, e[0].media.type, e[0].date], ['Agents in Linear', 'https://linear.app/changelog#agents', 'video', '2026-11-02']);
+  assert.equal(e[1].media.src, 'https://cdn.x.com/cmdk.gif');
+});

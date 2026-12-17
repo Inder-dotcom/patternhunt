@@ -14,4 +14,4 @@ const items = [...withMedia, ...unfurled].map(({ desc, ...i }) => ({ ...i, desc:
 writeFileSync(new URL('../data/index.json', import.meta.url), JSON.stringify({ builtAt: new Date().toISOString(), items }));
 
 console.log(`Indexed ${items.length} entries with media (${withMedia.length} inline, ${unfurled.length} unfurled) from ${all.length} total`);
-for (const [name, st] of Object.entries(feedStatus)) console.log(`  ${st.ok ? 'ok  ' : 'FAIL'} ${name}${st.ok ? ` (${st.entries})` : `: ${st.error}`}`);
+for (const [name, st] of Object.entries(feedStatus)) console.log(`  ${st.ok ? (st.entries ? 'ok  ' : 'EMPTY') : 'FAIL'} ${name}${st.ok ? ` (${st.entries} via ${st.via})` : `: ${st.error}`}`);
