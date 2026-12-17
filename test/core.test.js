@@ -157,3 +157,10 @@ test('a description alone is not UI evidence', () => {
   assert.equal(scoreItem(mk({ title: 'Mark Bitterman, Salted', context: 'Ingredients, Kitchens and the Pleasures of the Table', desc: 'Beautiful page design and layout' }), table), null);
   assert.ok(scoreItem(mk({ title: 'Table view redesign', desc: 'New layout' }), table));
 });
+
+test('live-data regressions, round 3: urls, filenames, body-only matches', () => {
+  const table = buildPlan('data table bulk edit B2B');
+  assert.equal(scoreItem(mk({ title: 'Southern Fish by Bernhard Dörries, 1977', context: 'On the Table', url: 'https://www.tumblr.com/dashboard' }), table), null);
+  assert.equal(scoreItem(mk({ title: 'Screen-Shot-2014-10-24-at-22.48.28.png', context: 'Table' }), table), null);
+  assert.equal(scoreItem(mk({ title: 'Improvements to Cursor in Slack', desc: 'Results now render as a table in the thread', context: 'Cursor', sourceKey: 'feeds' }), table), null);
+});
