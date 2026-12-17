@@ -7,6 +7,7 @@ import hn from '../lib/sources/hn.js';
 import youtube from '../lib/sources/youtube.js';
 import vimeo from '../lib/sources/vimeo.js';
 import brave from '../lib/sources/brave.js';
+import design from '../lib/sources/designIndex.js';
 
 const asks = process.argv.slice(2).length ? process.argv.slice(2) : [
   'enterprise grade flagship AI interaction patterns',
@@ -16,7 +17,7 @@ const asks = process.argv.slice(2).length ? process.argv.slice(2) : [
 ];
 for (const q of asks) {
   const items = [], status = {};
-  const done = await runHunt(q, 'strict', [feeds, arena, brave, youtube, vimeo, reddit, hn], (e, d) => {
+  const done = await runHunt(q, 'strict', [design, feeds, arena, brave, youtube, vimeo, reddit, hn], (e, d) => {
     if (e === 'items') items.push(...d);
     if (e === 'status' && d.state !== 'run') status[d.key] = d.state === 'ok' ? `${d.kept}/${d.found} ${d.ms}ms` : `ERR ${d.error}`;
   });

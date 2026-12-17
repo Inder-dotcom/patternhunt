@@ -164,3 +164,22 @@ test('live-data regressions, round 3: urls, filenames, body-only matches', () =>
   assert.equal(scoreItem(mk({ title: 'Screen-Shot-2014-10-24-at-22.48.28.png', context: 'Table' }), table), null);
   assert.equal(scoreItem(mk({ title: 'Improvements to Cursor in Slack', desc: 'Results now render as a table in the thread', context: 'Cursor', sourceKey: 'feeds' }), table), null);
 });
+
+test('platform labelling and Brave title cleanup', async () => {
+  const { platformOf } = await import('../lib/platforms.js');
+  const { cleanTitle, imageItem } = await import('../lib/sources/brave.js');
+  assert.equal(platformOf('https://dribbble.com/shots/123-ai').name, 'Dribbble');
+  assert.equal(platformOf('https://in.pinterest.com/pin/1/').name, 'Pinterest');
+  assert.equal(platformOf('https://www.awwwards.com/sites/x').name, 'Awwwards');
+  assert.equal(cleanTitle('AI Agent Dashboard by Jane Doe on Dribbble'), 'AI Agent Dashboard');
+  assert.equal(cleanTitle('Pin on Command palette UI'), 'Command palette UI');
+  const it = imageItem({ title: 'Copilot sidebar | Behance', url: 'https://www.behance.net/gallery/1/x', properties: { url: 'https://mir-s3-cdn-cf.behance.net/a.gif' } });
+  assert.deepEqual([it.source, it.native, it.media.type], ['Behance', true, 'gif']);
+  const pin = imageItem({ title: 'Pin on Tables', url: 'https://www.pinterest.com/pin/9/', properties: { url: 'https://i.pinimg.com/a.jpg' } });
+  assert.equal(pin.native, false, 'Pinterest is not design-only, so it must show UI evidence');
+});
+
+test('are.na saves of Dribbble shots are labelled Dribbble', () => {
+  const b = arenaBlock({ id: 9, class: 'Image', title: 'Agent UI', source: { url: 'https://dribbble.com/shots/9' }, image: { content_type: 'image/png', display: { url: 'https://d2w9.cloudfront.net/d.png' } } }, '');
+  assert.deepEqual([b.source, b.native, b.author.includes('via Are.na')], ['Dribbble', true, true]);
+});

@@ -14,7 +14,8 @@ npm test
 
 | Source | Key | What it adds |
 |---|---|---|
-| Flagship changelogs (`data/feeds.json`) | none | Shipped features from Linear, GitHub, Vercel, Figma, Raycast, Cursor, Notion and others, with the video or GIF from each entry |
+| Design platform index (`data/design.json`) | `BRAVE_API_KEY` secret | Weekly site-scoped searches for every phrase in `data/seeds.json` on Dribbble, Behance, Pinterest, Awwwards, Mobbin, Godly, Land-book, Lapa Ninja, Refero, Page Flows, Cosmos, Savee, LottieFiles and Codrops |
+| Flagship changelogs & design publications (`data/feeds.json`) | none | Shipped features from Linear, GitHub, Vercel, Figma, Raycast, Cursor, Notion and others, with the video or GIF from each entry |
 | Are.na | none | Curators' channels such as "AI interfaces": the highest-signal images and GIFs |
 | Reddit design subs | optional | Screen recordings and GIFs of real work |
 | Hacker News launches | none | Product launches, unfurled to their og:video or og:image |

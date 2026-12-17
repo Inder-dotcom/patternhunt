@@ -35,7 +35,7 @@ const loadStatic = () => (staticLib ||= import('./lib/static.js'));
 const S = {
   items: [], byId: new Map(), run: 0, plan: null, sources: [], status: {}, busy: false, es: null, startedAt: 0, doneInfo: null,
   strict: 'strict',
-  f: { media: 'all', sources: new Set(), text: '', min: 0, sort: 'score' },
+  f: { media: 'all', sources: new Set(), origins: new Set(), text: '', min: 0, sort: 'score' },
   size: 'm',
 };
 let pins = {};
@@ -126,6 +126,7 @@ function visible() {
   const r = S.items.filter(it => !it.broken
     && (f.media === 'all' || mediaKind(it) === f.media)
     && (!f.sources.size || f.sources.has(it.source))
+    && (!f.origins.size || f.origins.has(it.origin))
     && it.score >= f.min
     && (!q || `${it.title} ${it.author} ${it.source} ${it.desc}`.toLowerCase().includes(q)));
   const by = {
@@ -166,6 +167,10 @@ function renderFilters() {
   const cnt = k => k === 'all' ? live.length : live.filter(i => mediaKind(i) === k).length;
   $('#fMedia').replaceChildren(...['all', 'video', 'gif', 'image'].map(k =>
     h('button', { type: 'button', 'aria-pressed': String(S.f.media === k), onclick: () => { S.f.media = k; render(); } }, k === 'all' ? 'All' : k === 'gif' ? 'GIF' : k[0].toUpperCase() + k.slice(1), h('small', { text: cnt(k) }))));
+  const oc = {};
+  for (const i of live) if (i.origin) oc[i.origin] = (oc[i.origin] || 0) + 1;
+  $('#fOrigin').replaceChildren(...Object.entries(oc).sort((a, b) => b[1] - a[1]).map(([o, c]) =>
+    h('button', { class: 'chip origin', type: 'button', 'aria-pressed': String(S.f.origins.has(o)), onclick: () => { S.f.origins.has(o) ? S.f.origins.delete(o) : S.f.origins.add(o); render(); } }, o, h('small', { text: c }))));
   const srcCount = {};
   for (const i of live) srcCount[i.source] = (srcCount[i.source] || 0) + 1;
   $('#fSource').replaceChildren(...Object.entries(srcCount).sort((a, b) => b[1] - a[1]).map(([s, c]) =>
@@ -217,7 +222,7 @@ function hunt(q) {
   history.replaceState(null, '', url);
   for (const it of S.items) it.el?.remove();
   S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null;
-  S.f.sources.clear(); S.f.text = ''; $('#fText').value = '';
+  S.f.sources.clear(); S.f.origins.clear(); S.f.text = ''; $('#fText').value = '';
   S.startedAt = Date.now();
   setBusy(true); render();
   clearInterval(tick); tick = setInterval(() => renderStat(visible().length), 200);

@@ -12,6 +12,7 @@ import brave from './lib/sources/brave.js';
 import reddit from './lib/sources/reddit.js';
 import hn from './lib/sources/hn.js';
 import feeds, { warmFeeds, feedStatus } from './lib/sources/feeds.js';
+import design from './lib/sources/designIndex.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 // Minimal .env loader (KEY=value lines).
@@ -21,7 +22,7 @@ if (existsSync(envFile)) for (const line of readFileSync(envFile, 'utf8').split(
   if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
 }
 
-const SOURCES = [feeds, arena, brave, youtube, vimeo, reddit, hn];
+const SOURCES = [design, feeds, arena, brave, youtube, vimeo, reddit, hn];
 const PORT = +process.env.PORT || 4173;
 const SOURCE_TIMEOUT = +process.env.SOURCE_TIMEOUT_MS || 9000;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' };

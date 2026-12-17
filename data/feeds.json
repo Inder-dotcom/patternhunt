@@ -1,19 +1,146 @@
 [
-  { "name": "Linear", "url": "https://linear.app/changelog", "tags": "changelog enterprise productivity" },
-  { "name": "GitHub", "url": "https://github.blog/changelog/feed/", "tags": "changelog developer copilot" },
-  { "name": "Vercel", "url": "https://vercel.com/atom", "tags": "changelog developer v0" },
-  { "name": "Figma", "url": "https://www.figma.com/release-notes/", "tags": "design tools" },
-  { "name": "Raycast", "url": "https://www.raycast.com/changelog", "tags": "changelog desktop command palette" },
-  { "name": "Cursor", "url": "https://cursor.com/changelog/rss.xml", "tags": "changelog ai code editor" },
-  { "name": "Notion", "url": "https://www.notion.com/releases", "tags": "releases enterprise productivity" },
-  { "name": "Framer", "url": "https://www.framer.com/updates/", "tags": "updates design tools" },
-  { "name": "Anthropic", "url": "https://www.anthropic.com/news", "tags": "ai claude" },
-  { "name": "Perplexity", "url": "https://www.perplexity.ai/changelog", "tags": "ai search" },
-  { "name": "Stripe", "url": "https://stripe.com/blog/feed.rss", "tags": "fintech payments" },
-  { "name": "Supabase", "url": "https://supabase.com/rss.xml", "tags": "developer" },
-  { "name": "PostHog", "url": "https://posthog.com/changelog", "tags": "analytics developer" },
-  { "name": "Resend", "url": "https://resend.com/changelog", "tags": "changelog developer" },
-  { "name": "Attio", "url": "https://attio.com/changelog", "tags": "changelog crm enterprise" },
-  { "name": "Lovable", "url": "https://lovable.dev/changelog", "tags": "ai builder" },
-  { "name": "Rive", "url": "https://rive.app/blog", "tags": "motion animation" }
+  {
+    "name": "Linear",
+    "url": "https://linear.app/changelog",
+    "tags": "changelog enterprise productivity",
+    "kind": "changelog"
+  },
+  {
+    "name": "GitHub",
+    "url": "https://github.blog/changelog/feed/",
+    "tags": "changelog developer copilot",
+    "kind": "changelog"
+  },
+  {
+    "name": "Vercel",
+    "url": "https://vercel.com/atom",
+    "tags": "changelog developer v0",
+    "kind": "changelog"
+  },
+  {
+    "name": "Figma",
+    "url": "https://www.figma.com/release-notes/",
+    "tags": "design tools",
+    "kind": "changelog"
+  },
+  {
+    "name": "Raycast",
+    "url": "https://www.raycast.com/changelog",
+    "tags": "changelog desktop command palette",
+    "kind": "changelog"
+  },
+  {
+    "name": "Cursor",
+    "url": "https://cursor.com/changelog/rss.xml",
+    "tags": "changelog ai code editor",
+    "kind": "changelog"
+  },
+  {
+    "name": "Notion",
+    "url": "https://www.notion.com/releases",
+    "tags": "releases enterprise productivity",
+    "kind": "changelog"
+  },
+  {
+    "name": "Framer",
+    "url": "https://www.framer.com/updates/",
+    "tags": "updates design tools",
+    "kind": "changelog"
+  },
+  {
+    "name": "Anthropic",
+    "url": "https://www.anthropic.com/news",
+    "tags": "ai claude",
+    "kind": "changelog"
+  },
+  {
+    "name": "Perplexity",
+    "url": "https://www.perplexity.ai/changelog",
+    "tags": "ai search",
+    "kind": "changelog"
+  },
+  {
+    "name": "Stripe",
+    "url": "https://stripe.com/blog/feed.rss",
+    "tags": "fintech payments",
+    "kind": "changelog"
+  },
+  {
+    "name": "Supabase",
+    "url": "https://supabase.com/rss.xml",
+    "tags": "developer",
+    "kind": "changelog"
+  },
+  {
+    "name": "PostHog",
+    "url": "https://posthog.com/changelog",
+    "tags": "analytics developer",
+    "kind": "changelog"
+  },
+  {
+    "name": "Resend",
+    "url": "https://resend.com/changelog",
+    "tags": "changelog developer",
+    "kind": "changelog"
+  },
+  {
+    "name": "Attio",
+    "url": "https://attio.com/changelog",
+    "tags": "changelog crm enterprise",
+    "kind": "changelog"
+  },
+  {
+    "name": "Lovable",
+    "url": "https://lovable.dev/changelog",
+    "tags": "ai builder",
+    "kind": "changelog"
+  },
+  {
+    "name": "Rive",
+    "url": "https://rive.app/blog",
+    "tags": "motion animation",
+    "kind": "changelog"
+  },
+  {
+    "name": "Codrops",
+    "url": "https://tympanus.net/codrops/feed/",
+    "kind": "article",
+    "tags": "interaction motion demos"
+  },
+  {
+    "name": "Awwwards",
+    "url": "https://www.awwwards.com/blog/feed/",
+    "kind": "article",
+    "tags": "web design"
+  },
+  {
+    "name": "One Page Love",
+    "url": "https://onepagelove.com/feed",
+    "kind": "gallery",
+    "tags": "landing pages"
+  },
+  {
+    "name": "Muzli",
+    "url": "https://medium.muz.li/feed",
+    "kind": "article",
+    "tags": "design inspiration"
+  },
+  {
+    "name": "UX Collective",
+    "url": "https://uxdesign.cc/feed",
+    "kind": "article",
+    "tags": "ux"
+  },
+  {
+    "name": "NN/g",
+    "url": "https://www.nngroup.com/feed/rss/",
+    "kind": "article",
+    "tags": "ux research patterns"
+  },
+  {
+    "name": "Smashing Magazine",
+    "url": "https://www.smashingmagazine.com/feed/",
+    "kind": "article",
+    "tags": "ux ui"
+  }
 ]
