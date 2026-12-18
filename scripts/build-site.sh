@@ -4,8 +4,8 @@ set -euo pipefail
 rm -rf site && mkdir -p site/lib/sources site/lib/live site/vendor
 cp public/* site/
 cp lib/http.js lib/query.js lib/engine.js lib/static.js lib/platforms.js lib/intent.js lib/rank.js lib/taxonomy.js site/lib/
-cp lib/live/github.js lib/live/design.js site/lib/live/
-cp lib/sources/{youtube,vimeo,reddit,brave}.js site/lib/sources/
+cp lib/live/*.js site/lib/live/
+cp lib/sources/{youtube,vimeo,reddit,brave,arena}.js site/lib/sources/
 # In-browser vision runtime (transformers.js + ONNX Runtime Web), served same-origin.
 T=node_modules/@huggingface/transformers/dist
 if [ -f "$T/transformers.min.js" ]; then
@@ -13,7 +13,7 @@ if [ -f "$T/transformers.min.js" ]; then
 else
   echo "no $T: vision check disabled (npm i --no-save @huggingface/transformers@3)"
 fi
-# Where the Dribbble/Behance proxy lives (written by CI after deploying proxy/worker.js).
+# Where the search proxy lives (written by CI after deploying proxy/worker.js).
 if [ -n "${DESIGN_PROXY:-}" ]; then printf '{"DESIGN_PROXY":"%s"}\n' "$DESIGN_PROXY" > site/config.json; else echo '{}' > site/config.json; fi
 touch site/.nojekyll
 echo "site/ ready: $(find site -type f | wc -l) files"

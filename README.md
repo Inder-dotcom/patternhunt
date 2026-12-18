@@ -1,6 +1,6 @@
 # Patternhunt
 
-Type a precise ask, get **real GIFs, videos and shots** of that exact interaction, fetched live from where it was built and shipped, then checked by a vision model in your browser. No LLM calls: understanding, ranking and vision all run locally, and every source is a free API.
+Type a precise ask, get **the exact pattern at the craft bar**: real screens, shots, GIFs and videos, searched live where designers keep their best references. That means screens from shipped apps (Mobbin, Page Flows, Refero), designers' boards (Pinterest, Savee, Cosmos, Are.na), shots (Dribbble, Behance) and award galleries (Awwwards, Godly, Land-book), plus the PRs where product teams shipped it. Results are checked by a vision model in your browser. No LLM calls: understanding, ranking and vision all run locally, and every source is free.
 
 !["flagship ai interaction patterns" on the live site](docs/screenshot.png)
 
@@ -24,16 +24,22 @@ Every search is live. Nothing comes from a pre-built library.
    - AI is split into 21 specific patterns: chat, suggestions, thinking state, inline suggestions, agent runs, copilot panel, prompt input, citations, AI search, tool calls, approvals, response feedback, model picker, context and attachments, suggested edits, errors, history, memory, image generation, voice and generative UI. A bare "AI" still covers all of them.
    - Platform words narrow the search: iOS → Swift, Android → Kotlin, Flutter → Dart. Style words (dark, glass, premium) and "flagship" are boosts, and `-word` excludes.
    - The brief under the search bar shows how the ask was read.
-2. **Fetch live, in parallel.** Each source is searched in the user's own words for the pattern, then in the words implementations use for it ("suggested prompts", "follow-up questions"):
-   - **GitHub · shipped PRs:** merged pull requests whose title names the pattern. Product teams (Zed, Ghostty, PostHog, Payload, Expensify, Godot…) attach screenshots and screen recordings of the exact UI they shipped.
-   - **GitHub · implementations:** repositories that implement the pattern, with the demo GIF, video or screenshot from their README.
-   - **Reddit** design and dev subreddits, plus **YouTube** and **Vimeo** when keys are set.
-3. **Rank on the text** (`lib/rank.js`). In Strict mode, the pattern must be named by the item itself, in its title or its repo or channel, not just mentioned in passing. The context and the required words may appear anywhere. AI-only patterns also need the item to be about AI: a strong word (AI, LLM, Copilot, Claude) or two weaker ones (assistant, model). Everyday words that are also pattern names ("toast", "card", "map") count only next to UI words. Templates, kits, tutorials and game mods are dropped. Ties go to motion, engagement, recency and shipped work.
+2. **Fetch live, in parallel.** Each source is searched for the pattern as plainly as designers name it ("command palette", "ai chat suggested prompts", "saas pricing page"), because image search is literal and extra words lose results. The order of sources is the order of craft:
+   - **Shipped screens** (`lib/live/web.js`): Mobbin, Page Flows, Refero, Screensdesign, Nicelydone, SaaS Interface. These are real apps' screens, each with a description of what it shows, and the description is what's matched.
+   - **Award galleries:** Awwwards, Godly, Land-book, Siteinspire, Saaspo, Lapa Ninja, One Page Love. These run first for website asks (landing, pricing, hero, scroll). For product asks they wait for **Search wider**.
+   - **Boards:** Pinterest, Savee and Cosmos, through the search proxy. **Are.na** (`lib/live/arena.js`) is free and searched directly. Its channels named after the pattern ("UI Onboarding", "Command Palette") are ranked by curation: followers, the curator's following, size and freshness. Their newest saves come in.
+   - **Shots:** Dribbble and Behance.
+   - **Open web:** anywhere, with stock and template sites excluded. It always waits for **Search wider**.
+   - **GitHub · shipped PRs:** merged pull requests whose title names the pattern. Product teams (Zed, Ghostty, PostHog, Payload…) attach recordings of the exact UI they shipped. **GitHub · implementations:** repositories with the demo from their README. **Reddit**, plus **YouTube** and **Vimeo** with keys.
+3. **Rank on the text** (`lib/rank.js`). In Strict mode, the pattern must be named by the item itself, in its title or its repo or channel, not just mentioned in passing. The context and the required words may appear anywhere. AI-only patterns also need the item to be about AI: a strong word (AI, LLM, Copilot, Claude) or two weaker ones (assistant, model). Everyday words that are also pattern names ("toast", "card", "map") count only next to UI words. Templates, kits, tutorials and game mods are dropped. Among matches, source tier counts most: shipped screens and award galleries, then curated boards and shots, then developers' screenshots, then the open web. Ties go to motion, engagement and recency. A product's third and later result steps down, for variety.
 4. **Check the pixels** (`public/vision.js`, in the browser). Once results show, a small open vision model (MobileCLIP, 45 MB, downloaded once and cached) looks at each image in a Web Worker:
-   - Images that aren't interfaces are hidden: photos, games, code dumps and diagrams.
+   - Images that aren't interfaces are hidden: photos, games, code dumps and diagrams. Screen libraries, galleries and design platforms skip this test, since they only hold interface work and a dense command palette can read as "code". On boards, "code" and "terminal" don't count against an image.
    - Images that look more like the asked pattern move up.
+   - **Copies merge:** the same picture saved on Pinterest, Are.na and Dribbble shows once, from its best-ranked result. Copies measure 0.98–1.0 alike; different apps of one pattern stay under 0.9.
+   - **More like this** (on hover, or M in the viewer) reorders the results by how much they look like the chosen one.
    - The vision check chip shows its progress, and a highlighted score means the image has been checked.
    - Images reach the model through the wsrv.nl resizer, or directly from hosts that allow it.
+   - A zero-shot "craft" score was tested on 79 live images and not used. It preferred mobile mockup trios to real shipped desktop screens, so source curation stays the quality signal.
 
 The vision prompts are pre-encoded in `public/vision-prompts.json`. Run `node scripts/prompts.mjs` after editing the taxonomy.
 
@@ -45,20 +51,23 @@ The vision prompts are pre-encoded in `public/vision-prompts.json`. Run `node sc
 | Reddit | optional | Design and dev subreddits |
 | YouTube | `YOUTUBE_API_KEY` | Google Cloud console → enable "YouTube Data API v3" → API key |
 | Vimeo | `VIMEO_TOKEN` | developer.vimeo.com/apps → token with "public" scope |
-| Dribbble + Behance | via the search proxy (below) | Live shots from both platforms |
+| Screen libraries, galleries, boards, shots, open web | via the search proxy (below) | Mobbin, Page Flows, Refero, Awwwards, Godly, Pinterest, Savee, Cosmos, Dribbble, Behance… |
+| Are.na | none | Curated channels, straight from the browser |
 | Hacker News, changelog feeds | Node server only | `npm start` (the server also searches Dribbble, Behance and Pinterest directly with `BRAVE_API_KEY`) |
 
 On GitHub Pages the hunt runs in the visitor's browser. Keys entered under **API keys** stay in that browser and go straight to each API. `.github/workflows/pages.yml` runs the tests and a live smoke test (`scripts/smoke.mjs`), adds the vision runtime (`@huggingface/transformers`, served from the site itself), and deploys.
 
 Query syntax: `"exact phrase"` forces words, `-word` excludes.
 
-## Dribbble and Behance
+## Design sites (search proxy)
 
-Neither platform has a public search API (Dribbble's only lists your own shots, and Behance's is closed to new apps), and both forbid scraping. So shots come from **Tavily** (free: 1,000 searches a month, no card), which indexes them: one domain-scoped search returns pages and their images from both platforms. The Brave Search API also works. The key must stay secret, so the site calls a tiny **Cloudflare Worker** (`proxy/worker.js`, free plan). The worker:
-- holds the search key as a Worker secret
-- answers only this site's origin and only allowed hosts (Dribbble, Behance, Pinterest…)
-- with Brave, spaces its calls about a second apart to stay within its rate limit
-- caches each answer at the edge for 12 hours, shared across visitors
+Mobbin, Dribbble, Behance, Pinterest, Savee and the galleries have no open search API, and their terms forbid scraping. So they're searched through **Tavily** (free: 1,000 searches a month, no card), which indexes them. One domain-scoped search covers a whole group of sites and returns five images, each with a description of what it shows. The key must stay secret, so the site calls a tiny **Cloudflare Worker** (`proxy/worker.js`, free plan):
+- `GET /web?q=&group=` searches one group: `libraries`, `galleries`, `boards`, `shots` or `web`. With `alt=`, a second phrasing runs only when the first finds fewer than two images.
+- It holds the search key as a Worker secret and answers only this site's origins.
+- Each answer is cached at the edge for 12 hours and shared across visitors, so repeat asks are free.
+- A daily budget (`DAILY_SEARCHES`, default 40) stops a burst from draining the month. Cached asks keep working past it.
+- A hunt spends 3 searches, one each for shots, boards and libraries (or galleries for website asks), plus 1 when a fallback phrasing runs. **Search wider** spends 2 more. That's roughly 300 new asks a month on the free plan. Are.na, GitHub and Reddit cost nothing.
+- The Brave Search API (`BRAVE_API_KEY`, paid) still serves the older `/design` route.
 
 One-time setup, in the repo's **Settings → Secrets and variables → Actions**:
 1. `TAVILY_API_KEY`: app.tavily.com, free plan (or `BRAVE_API_KEY`, which is paid).

@@ -238,9 +238,8 @@ test('github: media from PR bodies and READMEs; bare attachment lines are videos
   assert.ok(!m.some(x => /shields/.test(x.src)));
 });
 
-// ---------- Dribbble/Behance proxy + source ----------
+// ---------- search proxy + design sources ----------
 import worker from '../proxy/worker.js';
-import designSource from '../lib/live/design.js';
 import { designQuery } from '../lib/intent.js';
 
 function fakeBrave(calls) {
@@ -277,27 +276,30 @@ test('proxy: origin allowlist, Brave key stays server-side, both sites, edge cac
     assert.equal(calls.length, 2, 'second visitor served from cache');
   } finally { globalThis.fetch = realFetch; delete globalThis.caches; }
 });
-test('design source: designer phrasing, shots labelled by platform', async () => {
+test('shots source: designer phrasing, items matched on what the image shows', async () => {
   assert.equal(designQuery(understand('iOS onboarding flow dark')), 'onboarding ios app dark flow ui');
+  const { webSources } = await import('../lib/live/web.js');
+  const shots = webSources.find(s => s.key === 'shots');
   const realFetch = globalThis.fetch, calls = [];
   globalThis.__PH_ENV = { DESIGN_PROXY: 'https://w.dev/' };
-  globalThis.fetch = async (url, init) => {
+  globalThis.fetch = async url => {
     calls.push(String(url));
-    const inner = [];
-    const res = await fakeBrave(inner)(`x?q=site%3Adribbble.com`, init);
-    const b = await res.json(), res2 = await fakeBrave(inner)(`x?q=site%3Abehance.net`, init);
-    return new Response(JSON.stringify({ results: { 'dribbble.com': b.results, 'behance.net': (await res2.json()).results } }), { status: 200 });
+    return new Response(JSON.stringify({ items: [
+      { src: 'https://cdn.dribbble.com/u/1.png', desc: 'A dark command palette overlays a blurred interface, listing recent files.', site: 'dribbble.com', page: 'https://dribbble.com/shots/1', title: 'Cmd K' },
+      { src: 'https://mir-s3-cdn-cf.behance.net/p/2.jpg', desc: 'A command menu concept for a desktop app.', site: 'behance.net', page: null, title: '' },
+      { src: 'https://cdn.dribbble.com/u/3.png', desc: 'A colorful illustration of a fox in a forest.', site: 'dribbble.com', page: null, title: '' },
+    ] }), { status: 200 });
   };
   const savedEnv = process.env.DESIGN_PROXY;
   try {
     process.env.DESIGN_PROXY = 'https://w.dev/';
-    const items = await designSource.search({ intent: understand('command palette') });
-    assert.ok(calls[0].startsWith('https://w.dev/design?q=command%20palette%20ui'));
-    assert.deepEqual(items.map(i => i.source).sort(), ['Behance', 'Dribbble']);
-    assert.equal(items.find(i => i.source === 'Dribbble').title, 'Command Palette – Search UI');
-    assert.equal(items.find(i => i.source === 'Behance').title, 'Command Menu Concept');
+    const items = await shots.search({ intent: understand('command palette') });
+    assert.ok(calls[0].startsWith('https://w.dev/web?q=command%20palette&alt=command%20palette%20ui&group=shots'), calls[0]);
+    assert.deepEqual(items.map(i => i.source), ['Dribbble', 'Behance', 'Dribbble']);
+    assert.equal(items[0].url, 'https://dribbble.com/shots/1');
+    assert.equal(items[0].title, 'A dark command palette overlays a blurred interface, listing recent files');
     const ranked = items.map(i => rankScore(i, understand('command palette'))).filter(Boolean);
-    assert.equal(ranked.length, 2, '"Command Menu" is a synonym of command palette');
+    assert.equal(ranked.length, 2, 'the fox is not a command palette; a "command menu" is');
     assert.ok(ranked.every(r => r.native && r.sourceKey === 'platform'));
   } finally { globalThis.fetch = realFetch; delete globalThis.__PH_ENV; if (savedEnv == null) delete process.env.DESIGN_PROXY; else process.env.DESIGN_PROXY = savedEnv; }
 });
@@ -375,5 +377,75 @@ test('proxy: Tavily (free) answers both sites in one call, files images by site'
     assert.equal(d.results['dribbble.com'][0].url, 'https://dribbble.com/shots/1-AI-chat-suggested-prompts');
     assert.equal(d.results['behance.net'].length, 1);
     assert.ok(!JSON.stringify(d).includes('tk'));
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+});
+
+test('search phrasing: the pattern as plainly as it is named, per site group', async () => {
+  const { understand, bareQuery } = await import('../lib/intent.js');
+  const { queries } = await import('../lib/live/web.js');
+  assert.equal(bareQuery(understand('command palette')), 'command palette');
+  assert.equal(bareQuery(understand('saas pricing page')), 'saas pricing page', 'the ask\'s own words, in order');
+  const fin = bareQuery(understand('empty states for fintech dashboard'));
+  assert.ok(/empty state/.test(fin) && /dashboard/.test(fin) && /fintech/.test(fin), fin);
+  assert.equal(bareQuery(understand('ai patterns for suggestions in chat')), 'ai chat suggested prompts');
+  const i = understand('command palette');
+  assert.deepEqual(queries(i, { key: 'shots' }), ['command palette', 'command palette ui']);
+  assert.deepEqual(queries(i, { key: 'libraries' }), ['command palette ui', 'command palette']);
+  assert.equal(queries(i, { key: 'galleries' })[0], 'command palette website');
+});
+
+test('engine: metered sources wait for Search wider, then merge without repeats', async () => {
+  const { runHunt } = await import('../lib/engine.js');
+  const shot = (id, src) => ({ id, title: `Command palette ${id}`, url: `https://dribbble.com/shots/${id}`, multi: true, media: { type: 'image', src }, sourceKey: 'platform', source: 'Dribbble', native: true });
+  // Image proxies name the picture in the query: two Mobbin screens are two images.
+  const a = { key: 'a', name: 'A', enabled: () => true, search: async () => [shot('1', 'https://mobbin.com/_next/image?url=one.png&w=640'), shot('2', 'https://mobbin.com/_next/image?url=two.png&w=640')] };
+  const lazy = { key: 'b', name: 'B', enabled: () => true, lazy: () => true, search: async () => [shot('3', 'https://mobbin.com/_next/image?url=one.png&w=640'), shot('4', 'https://cdn.dribbble.com/x/4.png?resize=400')] };
+  const ev = [];
+  const first = await runHunt('command palette', 'strict', [a, lazy], (e, d) => ev.push([e, d]));
+  assert.equal(ev.find(([e]) => e === 'sources')[1].find(s => s.key === 'b').lazy, true);
+  assert.deepEqual(ev.filter(([e]) => e === 'items').flatMap(([, d]) => d.map(x => x.id)).sort(), ['1', '2']);
+  const more = [];
+  await runHunt('command palette', 'strict', [a, lazy], (e, d) => e === 'items' && more.push(...d), { only: ['b'], state: first.state });
+  assert.deepEqual(more.map(x => x.id), ['4'], 'the copy of a shown image is skipped');
+});
+
+test('vision: design platforms skip the "is it UI" gate; other sources keep it', async () => {
+  const { withVision } = await import('../lib/rank.js');
+  const lib = { id: 'm', base: 80, score: 80, sourceKey: 'library', media: { type: 'image' } };
+  const gh = { ...lib, id: 'g', sourceKey: 'github-pr' };
+  assert.ok(withVision(lib, { ui: 0.05, match: 0.5 }, 'strict'), 'a dense command palette screen read as "code" stays');
+  assert.equal(withVision(gh, { ui: 0.05, match: 0.5 }, 'strict'), null);
+});
+
+test('are.na boards: README screenshots and filename titles', async () => {
+  const { boardItem } = await import('../lib/live/arena.js');
+  const c = { title: 'Command Palette', slug: 'command-palette', user: { slug: 'x', full_name: 'X' }, follower_count: 40 };
+  const img = { image: { display: { url: 'https://images.are.na/a.png' }, original: { url: 'https://images.are.na/a.png' }, content_type: 'image/png' } };
+  assert.equal(boardItem({ id: 1, class: 'Link', source: { url: 'https://github.com/a/b' }, ...img }, c), null);
+  assert.equal(boardItem({ id: 2, class: 'Image', title: 'command-menu.gif?new=true', ...img }, c).title, 'Command Palette');
+  assert.equal(boardItem({ id: 3, class: 'Image', title: 'Raycast ⌘K', ...img }, c).title, 'Raycast ⌘K');
+});
+
+test('proxy: a second phrasing only when the first finds next to nothing', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const calls = [];
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches;
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  globalThis.fetch = async (url, init) => {
+    const q = JSON.parse(init.body).query; calls.push(q);
+    const images = q === 'command palette' ? [] : [1, 2, 3].map(n => ({ url: `https://i.pinimg.com/736x/${n}.jpg`, description: `Command palette ${n}` }));
+    return new Response(JSON.stringify({ results: [], images }));
+  };
+  try {
+    const env = { TAVILY_API_KEY: 'tk', ALLOWED_ORIGINS: 'https://a.github.io' };
+    const get = async (qs) => (await worker.fetch(new Request(`https://w/web?${qs}`, { headers: { origin: 'https://a.github.io' } }), env, { waitUntil() {} })).json();
+    const d = await get('q=command+palette&alt=command+palette+ui&group=boards');
+    assert.deepEqual(calls, ['command palette', 'command palette ui']);
+    assert.equal(d.q, 'command palette ui');
+    assert.equal(d.items.length, 3);
+    assert.equal(d.items[0].site, 'pinterest.com');
+    calls.length = 0;
+    await get('q=command+palette+ui&alt=command+palette&group=boards');
+    assert.deepEqual(calls, ['command palette ui'], 'enough found: no second search');
   } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
 });

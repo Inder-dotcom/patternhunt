@@ -7,7 +7,8 @@
 //   galleries  Awwwards, Godly, Land-book, Siteinspire…: award-level websites
 //   web        anywhere (stock-photo sites excluded)
 //
-//   GET /web?q=onboarding+ui&group=boards  → { q, group, items: [{ src, desc, site, page, title }] }
+//   GET /web?q=onboarding+ui&group=boards[&alt=…]  → { q, group, items: [{ src, desc, site, page, title }] }
+//   (alt: a second phrasing, tried only when the first finds next to nothing: search is literal.)
 //   GET /design?q=…&sites=dribbble.com,…   → the earlier per-site shape, still served
 //
 // Search runs on Tavily (free: 1,000 searches a month, TAVILY_API_KEY) or Brave (BRAVE_API_KEY).
@@ -122,7 +123,8 @@ export default {
     if (!web && !sites.length) return json({ error: 'bad request' }, 400, cors.headers);
 
     // One cache entry per question, shared by every visitor.
-    const key = new Request(`https://cache.patternhunt${url.pathname}?q=${encodeURIComponent(q)}&${web ? `group=${group}` : `sites=${sites.join(',')}`}&v=2`);
+    const alt = (url.searchParams.get('alt') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
+    const key = new Request(`https://cache.patternhunt${url.pathname}?q=${encodeURIComponent(q)}&alt=${encodeURIComponent(alt)}&${web ? `group=${group}` : `sites=${sites.join(',')}`}&v=2`);
     const cache = caches.default;
     const hit = await cache.match(key);
     if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
@@ -131,7 +133,11 @@ export default {
     let body;
     if (web) {
       if (!env.TAVILY_API_KEY) return json({ error: 'site groups need TAVILY_API_KEY' }, 503, cors.headers);
-      try { body = { q, group, items: await tavily(q, sites, env) }; } catch (e) { return json({ error: String(e.message || e) }, 502, cors.headers); }
+      try {
+        let items = await tavily(q, sites, env), used = q;
+        if (items.length < 2 && alt && alt !== q && await spend(env, cache)) { const more = await tavily(alt, sites, env); if (more.length > items.length) { items = more; used = alt; } }
+        body = { q: used, group, items };
+      } catch (e) { return json({ error: String(e.message || e) }, 502, cors.headers); }
     } else {
       const results = Object.fromEntries(sites.map(s => [s, []])), errors = {};
       if (env.TAVILY_API_KEY) {

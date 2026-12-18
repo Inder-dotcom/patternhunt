@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { runHunt } from './lib/engine.js';
 import { cached, remember } from './lib/http.js';
 import { githubPRs, githubRepos } from './lib/live/github.js';
+import arena from './lib/live/arena.js';
+import { webSources } from './lib/live/web.js';
 import youtube from './lib/sources/youtube.js';
 import vimeo from './lib/sources/vimeo.js';
 import brave from './lib/sources/brave.js';
@@ -21,7 +23,8 @@ if (existsSync(envFile)) for (const line of readFileSync(envFile, 'utf8').split(
   if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
 }
 
-const SOURCES = [githubPRs, githubRepos, feeds, brave, youtube, vimeo, reddit, hn];
+// Locally every source runs at once (set DESIGN_PROXY to use the deployed proxy's site groups).
+const SOURCES = [...webSources, arena, githubPRs, githubRepos, feeds, brave, youtube, vimeo, reddit, hn];
 const PORT = +process.env.PORT || 4173;
 const SOURCE_TIMEOUT = +process.env.SOURCE_TIMEOUT_MS || 9000;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm' };
@@ -38,7 +41,7 @@ async function hunt(req, res, url) {
   const replay = cached(cacheKey);
   if (replay) { for (const [e, d] of replay) send(e, e === 'done' ? { ...d, cached: true } : d); return res.end(); }
   const log = [];
-  const done = await runHunt(q, strict, SOURCES, (e, d) => { log.push([e, d]); send(e, d); }, { timeout: SOURCE_TIMEOUT });
+  const done = await runHunt(q, strict, SOURCES, (e, d) => { log.push([e, d]); send(e, d); }, { timeout: SOURCE_TIMEOUT, eager: true });
   if (done.kept) remember(cacheKey, log, 20 * 60e3);
   res.end();
 }

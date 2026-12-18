@@ -14,13 +14,13 @@ const h = (tag, props = {}, ...kids) => {
 const safe = u => (/^https?:\/\//i.test(u || '') ? u : null);
 const MEDIA_LBL = { video: 'VIDEO', embed: 'VIDEO', gif: 'GIF', image: 'IMAGE' };
 const EXAMPLES = [
-  'enterprise-grade flagship AI interaction patterns',
+  'command palette',
+  'ai patterns for suggestions in chat',
+  'ai patterns for ai processing',
+  'fintech mobile onboarding',
+  'saas pricing page',
+  'empty states for dashboards',
   'agent progress and human-in-the-loop approval',
-  'command palette microinteractions desktop',
-  'data table bulk edit B2B',
-  'infinite canvas zoom and selection',
-  'AI search answer with citations',
-  'fintech mobile onboarding -template',
 ];
 
 // Keys entered in the hosted build (no server) live in this browser only.
@@ -42,6 +42,7 @@ const loadRank = () => (rankLib ||= import('./lib/rank.js'));
 
 const S = {
   items: [], byId: new Map(), run: 0, plan: null, sources: [], status: {}, busy: false, es: null, startedAt: 0, doneInfo: null,
+  q: '', huntStrict: 'strict', huntState: null, widening: false, like: null,
   strict: 'strict',
   f: { media: 'all', sources: new Set(), origins: new Set(), text: '', min: 0, sort: 'score' },
   size: 'm',
@@ -111,17 +112,18 @@ function mediaEl(it) {
 
 function cardEl(it) {
   const t = it.media.type;
-  const pin = h('button', { class: 'pin', type: 'button', 'aria-pressed': String(!!pins[it.id]), text: pins[it.id] ? 'Pinned' : 'Pin', onclick: e => { e.stopPropagation(); togglePin(it); } });
-  const why = h('div', { class: 'why' }, (it.why || []).slice(0, 4).map(w => h('span', { text: w })), it.brand ? h('span', { class: 'brand', text: it.brand }) : null);
+  const pin = h('button', { class: 'pin', type: 'button', title: 'Pin to your board', 'aria-pressed': String(!!pins[it.id]), text: pins[it.id] ? 'Pinned' : 'Pin', onclick: e => { e.stopPropagation(); togglePin(it); } });
+  const like = h('button', { class: 'like', type: 'button', title: 'Reorder results by how much they look like this one', text: 'More like this', onclick: e => { e.stopPropagation(); moreLike(it); } });
+  // The work first: words only on hover, as on a designer's board.
   const card = h('article', { class: 'card', tabindex: '0', onclick: () => openLb(it), onkeydown: e => { if (e.key === 'Enter') openLb(it); } },
     mediaEl(it),
-    h('span', { class: `badge ${t === 'gif' ? 'g' : t === 'image' ? '' : 'v'}`, text: MEDIA_LBL[t] }),
-    h('span', { class: 'score', title: 'Match to your brief', text: it.score }),
-    pin,
+    t !== 'image' ? h('span', { class: `badge ${t === 'gif' ? 'g' : 'v'}`, text: MEDIA_LBL[t] }) : null,
+    h('div', { class: 'acts' }, like, pin),
     h('div', { class: 'info' },
       h('h3', { text: it.title || '(untitled)' }),
-      h('div', { class: 'meta', text: [it.source, it.author && it.author !== it.source ? it.author : null, year(it.date)].filter(Boolean).join(' · ') }),
-      why));
+      h('div', { class: 'meta' },
+        h('span', { class: 'from', text: [it.source, it.origin].filter(Boolean).join(' · ') }),
+        h('span', { class: 'score', title: 'Match to your brief', text: it.score }))));
   ro.observe(card);
   return card;
 }
@@ -131,7 +133,7 @@ const year = d => { const t = Date.parse(d || ''); return Number.isNaN(t) ? '' :
 function mediaKind(it) { return it.media.type === 'embed' ? 'video' : it.media.type; }
 function visible() {
   const f = S.f, q = f.text.toLowerCase();
-  const r = S.items.filter(it => !it.broken && !it.rejected
+  const r = S.items.filter(it => !it.broken && !it.rejected && !it.dupOf
     && (f.media === 'all' || mediaKind(it) === f.media)
     && (!f.sources.size || f.sources.has(it.source))
     && (!f.origins.size || f.origins.has(it.origin))
@@ -142,6 +144,12 @@ function visible() {
     new: (a, b) => (Date.parse(b.date || 0) || 0) - (Date.parse(a.date || 0) || 0) || b.score - a.score,
     pop: (a, b) => (b.pop || 0) - (a.pop || 0) || b.score - a.score,
   };
+  if (S.like) {
+    // "More like this": by how much each result looks like the chosen one (unchecked ones last).
+    const sims = S.vis?.similar(S.like.id) || new Map();
+    const sim = it => (it.id === S.like.id ? 2 : sims.get(it.id) ?? -1);
+    return r.sort((a, b) => sim(b) - sim(a) || b.score - a.score);
+  }
   return r.sort(by[f.sort] || by.score);
 }
 
@@ -154,6 +162,7 @@ function render() {
   for (const it of v) { it.el ||= cardEl(it); frag.append(it.el); }
   grid.append(frag);
   $('#empty').hidden = !!S.items.length || S.busy;
+  renderMore();
   $('#toolbar').hidden = !S.items.length;
   $('#examples').hidden = !!S.items.length || S.busy;
   renderFilters();
@@ -161,15 +170,29 @@ function render() {
 }
 
 function renderStat(n) {
-  const live = S.items.filter(i => !i.broken);
-  const vids = live.filter(i => mediaKind(i) === 'video').length, gifs = live.filter(i => i.media.type === 'gif').length;
-  const d = S.doneInfo;
+  const live = S.items.filter(i => !i.broken && !i.rejected), shown = live.filter(i => !i.dupOf);
+  const vids = shown.filter(i => mediaKind(i) === 'video').length, gifs = shown.filter(i => i.media.type === 'gif').length;
+  const copies = live.length - shown.length, d = S.doneInfo;
   $('#stat').replaceChildren(
-    h('span', {}, h('b', { text: n }), ` shown of ${live.length} on-brief · ${vids} video · ${gifs} GIF · ${live.length - vids - gifs} image`),
-    h('span', { text: S.busy ? `Searching… ${((Date.now() - S.startedAt) / 1000).toFixed(1)}s` : d ? `${d.total} scanned, ${d.kept} kept in ${(d.ms / 1000).toFixed(1)}s${d.cached ? ' (cached)' : ''}` : '' }),
+    h('span', {}, h('b', { text: n }), ` shown of ${shown.length} on-brief · ${vids} video · ${gifs} GIF · ${shown.length - vids - gifs} image${copies ? ` · ${copies} copies merged` : ''}`),
+    S.like ? likePill() : '',
+    h('span', { text: S.busy ? `Searching… ${((Date.now() - S.startedAt) / 1000).toFixed(1)}s` : S.widening ? 'Searching wider…' : d ? `${d.total} scanned, ${d.kept} kept in ${(d.ms / 1000).toFixed(1)}s${d.cached ? ' (cached)' : ''}` : '' }),
   );
 }
-
+function likePill() {
+  const it = S.byId.get(S.like.id);
+  const src = it && (it.media.type === 'image' || it.media.type === 'gif' ? it.media.src : it.media.poster);
+  return h('span', { class: 'likepill' }, src ? h('img', { src, alt: '', referrerpolicy: 'no-referrer' }) : null, 'Looks like this',
+    h('button', { type: 'button', title: 'Back to best match', 'aria-label': 'Clear', text: '×', onclick: () => { S.like = null; render(); } }));
+}
+// Sources that spend a metered allowance wait for the visitor to ask for them.
+const waiting = () => S.sources.filter(s => s.lazy && s.enabled);
+function renderMore() {
+  const w = waiting(), el = $('#after');
+  const show = !S.busy && !!S.items.length && !!w.length && !!S.huntState;
+  el.replaceChildren(show || S.widening ? h('button', { class: 'btn wider', type: 'button', disabled: S.widening, onclick: wider },
+    S.widening ? 'Searching wider…' : `Search wider: ${w.map(s => s.name).join(' + ')}`) : '');
+}
 function renderFilters() {
   const live = S.items.filter(i => !i.broken);
   const cnt = k => k === 'all' ? live.length : live.filter(i => mediaKind(i) === k).length;
@@ -220,9 +243,9 @@ function visionChip() {
 function renderSources() {
   $('#sources').replaceChildren(visionChip() || '', ...S.sources.map(s => {
     const st = S.status[s.key] || {};
-    const cls = !s.enabled ? 'off' : st.state || '';
-    const label = !s.enabled ? (s.needs === 'DESIGN_PROXY' ? 'not set up' : staticLib ? 'needs key' : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : '';
-    return h('span', { class: `src ${cls}`, title: st.error || (s.enabled ? '' : s.needs === 'DESIGN_PROXY' ? 'Dribbble and Behance need the site\'s search proxy: see README, "Dribbble and Behance"' : `Set ${s.needs} in .env to enable`) },
+    const cls = !s.enabled ? 'off' : s.lazy && !st.state ? 'lazy' : st.state || '';
+    const label = !s.enabled ? (s.needs === 'DESIGN_PROXY' ? 'not set up' : staticLib ? 'needs key' : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : s.lazy ? 'on demand' : '';
+    return h('span', { class: `src ${cls}`, title: st.error || (s.enabled ? (s.lazy && !st.state ? 'Runs when you choose Search wider (each search spends the site\'s free allowance)' : '') : s.needs === 'DESIGN_PROXY' ? 'Design sites need the site\'s search proxy: see README, "Design sites"' : `Set ${s.needs} in .env to enable`) },
       h('i'), s.name,
       st.state === 'ok' ? h('b', { text: `${st.kept}/${st.found}` }) : null,
       st.ms ? `${(st.ms / 1000).toFixed(1)}s` : null,
@@ -248,6 +271,7 @@ function hunt(q) {
   history.replaceState(null, '', url);
   for (const it of S.items) it.el?.remove();
   S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null;
+  S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.like = null;
   S.vis?.stop(); S.vis = null; S.rejectedN = 0; S.visErr = null;
   const strictness = S.strict;
   S.f.sources.clear(); S.f.origins.clear(); S.f.text = ''; $('#fText').value = '';
@@ -258,7 +282,7 @@ function hunt(q) {
     plan: d => { S.plan = d; renderBrief(); startVision(d, strictness, run); },
     sources: d => { S.sources = d; renderSources(); },
     status: d => { S.status[d.key] = d; renderSources(); },
-    items: d => { for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); } render(); S.vis?.add(d); },
+    items: addItems,
     done: d => { S.doneInfo = d; finish(); },
   };
   const run = ++S.run;
@@ -272,10 +296,30 @@ function hunt(q) {
     } else {
       const [lib] = await Promise.all([loadStatic(), CONFIG]);
       if (run !== S.run) return;
-      lib.runHunt(q, S.strict, lib.sources, (ev, d) => { if (run === S.run) on[ev](d); }, { timeout: 12000 })
+      lib.runHunt(q, S.strict, lib.sources, (ev, d) => { if (run === S.run) on[ev](d); }, { timeout: 15000 })
+        .then(d => { if (S.run === run + 1) { S.huntState = d.state; render(); } }) // finish() bumped run
         .catch(() => { if (run === S.run) finish(); });
     }
   });
+}
+function addItems(d) {
+  for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); }
+  render(); S.vis?.add(d);
+}
+// The sources held back for this ask, run now and merged into what's shown (no repeats).
+async function wider() {
+  const keys = waiting().map(s => s.key), run = S.run;
+  if (!keys.length || !S.huntState || S.busy || S.widening) return;
+  const lib = await loadStatic();
+  for (const s of S.sources) if (keys.includes(s.key)) s.lazy = false;
+  S.widening = true; render(); renderSources();
+  const d = await lib.runHunt(S.q, S.huntStrict, lib.sources, (ev, x) => {
+    if (S.run !== run) return;
+    if (ev === 'status') { S.status[x.key] = x; renderSources(); } else if (ev === 'items') addItems(x);
+  }, { only: keys, state: S.huntState, timeout: 15000 }).catch(() => null);
+  if (S.run !== run) return;
+  if (d && S.doneInfo) S.doneInfo = { ...S.doneInfo, total: S.doneInfo.total + d.total, kept: S.doneInfo.kept + d.kept, ms: S.doneInfo.ms + d.ms };
+  S.widening = false; render();
 }
 // Vision runs in a worker after results land and re-ranks them as checks come back.
 async function startVision(intent, strictness, run) {
@@ -288,6 +332,7 @@ async function startVision(intent, strictness, run) {
     for (const [id, v] of results) {
       const it = S.byId.get(id);
       if (!it) continue;
+      it.dupOf = v.dupOf || null; // the same picture, already shown from a better-ranked result
       const r = withVision({ ...it, score: it.base ?? it.score }, v, strictness);
       it.rejected = !r; if (!r) { rejected++; continue; }
       it.score = r.score; it.vision = v;
@@ -334,12 +379,22 @@ $('#lbClose').onclick = closeLb;
 $('#lbPrev').onclick = () => stepLb(-1);
 $('#lbNext').onclick = () => stepLb(1);
 $('#lbPin').onclick = () => lbItem && togglePin(lbItem);
-$('#lbSimilar').onclick = () => {
-  if (!lbItem) return;
+$('#lbSimilar').onclick = () => lbItem && moreLike(lbItem);
+// "More like this": by look, among this hunt's results (the vision model's image vectors). Before
+// an image has been checked, or without vision, it hunts again with what the result is known for.
+function moreLike(it) {
+  if (S.vis?.has(it.id)) {
+    S.like = { id: it.id };
+    if (!$('#lb').hidden) closeLb();
+    render();
+    scrollTo({ top: Math.max(0, grid.getBoundingClientRect().top + scrollY - 140), behavior: 'smooth' });
+    return;
+  }
   const base = S.plan?.slots?.map(s => s.said).join(' ') || S.plan?.rest?.join(' ') || '';
-  const extra = lbItem.brand || (lbItem.why || []).find(w => !base.includes(w)) || '';
-  closeLb(); hunt(`${base} ${extra}`.trim());
-};
+  const extra = it.brand || (it.why || []).find(w => !base.includes(w)) || '';
+  if (!$('#lb').hidden) closeLb();
+  hunt(`${base} ${extra}`.trim());
+}
 $('#lb').addEventListener('click', e => { if (e.target.id === 'lb' || e.target.id === 'lbMedia') closeLb(); });
 addEventListener('keydown', e => {
   if ($('#lb').hidden) { if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); } return; }
@@ -347,6 +402,7 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') stepLb(1);
   if (e.key === 'ArrowLeft') stepLb(-1);
   if (e.key.toLowerCase() === 'p') lbItem && togglePin(lbItem);
+  if (e.key.toLowerCase() === 'm') lbItem && moreLike(lbItem);
 });
 
 /* ---------- board ---------- */

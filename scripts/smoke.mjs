@@ -6,6 +6,7 @@ import reddit from '../lib/sources/reddit.js';
 import youtube from '../lib/sources/youtube.js';
 import vimeo from '../lib/sources/vimeo.js';
 import brave from '../lib/sources/brave.js'; // Dribbble/Behance/Pinterest, with BRAVE_API_KEY
+import arena from '../lib/live/arena.js'; // free; the proxy's metered groups stay out of CI
 
 const asks = process.argv.slice(2).length ? process.argv.slice(2) : [
   'enterprise grade flagship AI interaction patterns', 'command palette', 'empty state', 'kanban board',
@@ -14,7 +15,7 @@ const asks = process.argv.slice(2).length ? process.argv.slice(2) : [
 for (const q of asks) {
   const items = [], status = {};
   let read = null;
-  const done = await runHunt(q, 'strict', [githubPRs, githubRepos, brave, youtube, vimeo, reddit], (e, d) => {
+  const done = await runHunt(q, 'strict', [arena, githubPRs, githubRepos, brave, youtube, vimeo, reddit], (e, d) => {
     if (e === 'plan') read = d;
     if (e === 'items') items.push(...d);
     if (e === 'status' && d.state !== 'run') status[d.key] = d.state === 'ok' ? `${d.kept}/${d.found} ${d.ms}ms` : `ERR ${d.error}`;
