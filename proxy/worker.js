@@ -20,7 +20,7 @@
 //       → { q, group, sites, pages: [{ url, title, images }], items: [{ src, desc, alt, heading, near, site, page, title }] }
 //   (alt: a second phrasing, tried only when the first finds next to nothing: search is literal.)
 //   GET /videos?q=notion+ai+autofill  → { q, items: [{ id, title, desc, channel, published, poster, duration, views }] }
-//   GET /brief?q=latest+ai+video+editor&read=Code+editor  → { q, brief: { pattern, also, show, evidence, parser_ok, style,
+//   GET /brief?q=latest+ai+video+editor&read=Code+editor  → { q, brief: { pattern, also, where, show, evidence, parser_ok, style,
 //       surface, motion, component, products: [{ brand, site, feature }], search }, model }
 //       A language model's read of the ask (Workers AI, free: 10,000 neurons a day), kept 30 days at the edge.
 //       YouTube (YOUTUBE_API_KEY, free: 100 searches a day), kept a week at the edge: official demos of shipped features.
@@ -198,7 +198,7 @@ async function briefRoute(url, env, ctx, cors) {
   const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 160);
   const read = (url.searchParams.get('read') || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);
-  const key = new Request(`https://cache.patternhunt/brief?q=${encodeURIComponent(q)}&read=${encodeURIComponent(read.toLowerCase())}&v=2`);
+  const key = new Request(`https://cache.patternhunt/brief?q=${encodeURIComponent(q)}&read=${encodeURIComponent(read.toLowerCase())}&v=3`);
   const cache = caches.default;
   const hit = await cache.match(key);
   if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
