@@ -47,6 +47,9 @@ const S = {
   q: '', huntStrict: 'strict', huntState: null, widening: false, like: null,
   // Engineering results (PRs, repos, threads, open web): shown on demand; null = shown only when the design sources come up short.
   showBuild: null, buildOpen: false, shownN: 0,
+  // The vision check: on (pictures from mixed sources wait for it), slow (it stalled: they show unchecked),
+  // its error if it can't start in this browser (then nothing waits, and the visitor is told).
+  visOn: false, visSlow: false, visErr: null,
   strict: 'strict',
   f: { media: 'all', sources: new Set(), origins: new Set(), text: '', min: 0, sort: 'score' },
   size: 'm',
@@ -139,10 +142,24 @@ const year = d => { const t = Date.parse(d || ''); return Number.isNaN(t) ? '' :
 
 /* ---------- filtering + render ---------- */
 function mediaKind(it) { return it.media.type === 'embed' ? 'video' : it.media.type; }
+// Screen libraries, galleries and a product's own demos hold only interface work: shown at once.
+const SURE = new Set(['library', 'gallery', 'demo']);
+const canSee = typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && !navigator.connection?.saveData;
+const pictured = it => it.media.type === 'image' || it.media.type === 'gif' || !!it.media.poster;
+/**
+ * Does this result wait for the vision check? Pictures from boards, shots, product pages and the web wait
+ * until it has looked (a portrait, a logo or a gradient never flashes up); so do a shipped product's
+ * picture its page didn't name and a caption that only repeated the search, which must look like the
+ * pattern. If the check can't run here or stalls, nothing waits (a product's unnamed picture still does).
+ */
+function waits(it) {
+  if (it.vision || it.visionLost) return false;
+  if (it.held) return true;
+  return S.visOn && !S.visSlow && pictured(it) && (it.vouch || !(SURE.has(it.sourceKey) || it.official));
+}
 function visible() {
   const f = S.f, q = f.text.toLowerCase();
-  // (A shipped product's picture its page didn't name waits for the vision check to say it looks like the pattern.)
-  const r = S.items.filter(it => !it.broken && !it.rejected && !it.dupOf && !(it.held && !it.vision)
+  const r = S.items.filter(it => !it.broken && !it.rejected && !it.dupOf && !waits(it)
     && (f.media === 'all' || mediaKind(it) === f.media)
     && (!f.sources.size || f.sources.has(it.source))
     && (!f.origins.size || f.origins.has(it.origin))
@@ -176,6 +193,8 @@ function place(el, list) {
   for (const it of list) { it.el ||= cardEl(it); frag.append(it.el); }
   el.append(frag);
 }
+let briefT = null;
+const briefSoon = () => { if (!briefT) briefT = setTimeout(() => { briefT = null; renderBrief(); }, 400); };
 function render() {
   const { design, build } = laidOut();
   const open = S.buildOpen = !!build.length && (S.showBuild ?? (!S.busy && design.length < 8));
@@ -185,6 +204,7 @@ function render() {
   place(grid2, open ? build : []);
   renderBuildBar(build, open);
   S.shownN = want.size;
+  if (S.plan?.products?.length) briefSoon(); // (the products' counts follow what's shown)
   $('#empty').hidden = !!S.items.length || S.busy;
   renderMore();
   $('#toolbar').hidden = !S.items.length;
@@ -210,11 +230,12 @@ function renderBuildBar(build, open) {
 }
 
 function renderStat(n) {
-  const live = S.items.filter(i => !i.broken && !i.rejected && !(i.held && !i.vision)), shown = live.filter(i => !i.dupOf);
+  const live = S.items.filter(i => !i.broken && !i.rejected && !waits(i)), shown = live.filter(i => !i.dupOf);
   const vids = shown.filter(i => mediaKind(i) === 'video').length, gifs = shown.filter(i => i.media.type === 'gif').length;
   const copies = live.length - shown.length, d = S.doneInfo;
+  const checking = S.items.filter(i => !i.broken && !i.rejected && !i.held && waits(i)).length;
   $('#stat').replaceChildren(
-    h('span', {}, h('b', { text: n }), ` shown of ${shown.length} on-brief · ${vids} video · ${gifs} GIF · ${shown.length - vids - gifs} image${copies ? ` · ${copies} copies merged` : ''}`),
+    h('span', {}, h('b', { text: n }), ` shown of ${shown.length} on-brief · ${vids} video · ${gifs} GIF · ${shown.length - vids - gifs} image${copies ? ` · ${copies} copies merged` : ''}${checking ? ` · ${checking} being checked` : ''}`),
     S.like ? likePill() : '',
     h('span', { text: S.busy ? `Searching… ${((Date.now() - S.startedAt) / 1000).toFixed(1)}s` : S.widening ? 'Searching wider…' : d ? `${d.total} scanned, ${d.kept} kept in ${(d.ms / 1000).toFixed(1)}s${d.cached ? ' (cached)' : ''}` : '' }),
   );
@@ -276,6 +297,16 @@ function renderBrief() {
   const desc = p.looking || (heads.length === 1 ? heads[0].desc : null);
   const domain = p.domain || heads.find(s => s.scoped)?.scoped;
   const boosts = p.slots.length ? p.rest.filter(w => !(p.must || []).includes(w)) : [];
+  // One click to the next, sharper search: the pattern's neighbours, the same on mobile, desktop or dark.
+  const R = p.refine || [], near = R.filter(r => r.kind === 'near'), variants = R.filter(r => r.kind === 'variant');
+  const go = r => h('button', { class: 'tag pick', type: 'button', title: `Search “${r.q}”`, onclick: () => hunt(r.q), text: r.text });
+  // The products known for the pattern: a click narrows what's found to that product's own work, at once.
+  const brand = n => {
+    const k = S.f.text.toLowerCase() === n.toLowerCase(), c = brandCount(n);
+    return h('button', { class: `tag pick${k ? ' on' : ''}${c ? '' : ' none'}`, type: 'button', 'aria-pressed': String(k),
+      title: c ? `Show only the ${c} result${c === 1 ? '' : 's'} from or about ${n}${k ? ' (click again for all)' : ''}` : `Nothing from ${n} yet: search it`,
+      onclick: () => byBrand(n, c, R.find(r => r.kind === 'product' && r.text === n)), text: c ? `${n} ${c}` : n });
+  };
   el.replaceChildren(...[
     desc ? h('div', { class: 'grp looking' }, 'Looking for', h('span', { class: 'desc', text: desc })) : null,
     heads.length ? h('div', { class: 'grp' }, 'Pattern', heads.map(slotTag)) : p.rest.length ? h('div', { class: 'grp' }, 'Must match', (p.must?.length ? p.must : p.rest).map(w => h('span', { class: 'tag must', text: w }))) : null,
@@ -285,22 +316,38 @@ function renderBrief() {
     boosts.length ? h('div', { class: 'grp' }, 'Boosts', boosts.map(w => h('span', { class: 'tag', text: w }))) : null,
     p.platform || p.mods.length ? h('div', { class: 'grp' }, 'Leaning', [p.platform, ...p.mods].filter(Boolean).map(x => h('span', { class: 'tag', text: x }))) : null,
     p.reread ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'A language model read this ask differently from the keyword parser: results are searched for and held to its read', text: 'Read by AI' })) : null,
-    p.products?.length ? h('div', { class: 'grp' }, 'Shipped by', p.products.map(n => h('span', { class: 'tag', title: 'Searched on their own sites for this pattern', text: n }))) : null,
+    p.products?.length ? h('div', { class: 'grp' }, 'Shipped by', p.products.map(brand)) : null,
     p.style?.length ? h('div', { class: 'grp' }, 'In the style of', p.style.map(n => h('span', { class: 'tag', title: 'A look to follow, never required', text: n }))) : null,
     p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts shipped work from real products; penalises templates and kits', text: 'Flagship bar' })) : null,
     p.fresh ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Searches Product Hunt, Peerlist, Uneed and BetaList for the last month\'s launches straight away', text: 'Fresh launches' })) : null,
     p.media.length ? h('div', { class: 'grp' }, 'Prefers', p.media.map(m => h('span', { class: 'tag', text: m }))) : null,
     p.not.length ? h('div', { class: 'grp' }, 'Excludes', p.not.map(n => h('span', { class: 'tag not', text: n }))) : null,
+    near.length || variants.length ? h('div', { class: 'grp sharpen' }, 'Sharpen', near.map(go), near.length && variants.length ? h('i', { class: 'sep' }) : null, variants.map(go)) : null,
   ].filter(Boolean));
+}
+// Results from or about a product: its own pages' pictures (their source is the product) or captions naming it.
+const brandCount = n => { const q = n.toLowerCase(); return S.items.filter(it => !it.broken && !it.rejected && !it.dupOf && !waits(it) && `${it.title} ${it.author} ${it.source} ${it.desc}`.toLowerCase().includes(q)).length; };
+function byBrand(n, count, r) {
+  if (!count && r) return hunt(r.q);
+  S.f.text = S.f.text.toLowerCase() === n.toLowerCase() ? '' : n;
+  $('#fText').value = S.f.text;
+  render(); renderBrief();
 }
 
 function visionChip() {
+  const about = 'Each image is checked in your browser by an open vision model (MobileCLIP): is it an interface (not a portrait, logo, icon or abstract render), and does it look like the pattern you asked for?';
+  if (S.visErr) return h('span', { class: 'src err', title: `The vision check couldn't start in this browser (${S.visErr}): results are matched on their words only, so portraits, icons and renders can get through.` },
+    h('i'), 'Vision check', h('b', { text: 'off' }), h('span', { text: "couldn't start here" }));
+  if (!canSee && S.items.length) return h('span', { class: 'src off', title: 'This browser has no Web Workers or WebAssembly (or Data Saver is on): results are matched on their words only.' }, h('i'), 'Vision check', h('b', { text: 'off' }));
   if (!S.vis) return null;
-  const { done, total } = S.vis.progress();
+  const { done, lost, total } = S.vis.progress();
   if (!total) return null;
-  const st = S.visErr ? 'err' : done >= total ? 'ok' : 'run';
-  return h('span', { class: `src ${st}`, title: 'Each image is checked in your browser by an open vision model (MobileCLIP): is it an interface, and does it look like the pattern you asked for?' },
-    h('i'), 'Vision check', h('b', { text: `${done}/${total}` }), S.rejectedN ? h('span', { text: `${S.rejectedN} off-brief, hidden` }) : null);
+  const st = done + lost >= total ? 'ok' : 'run';
+  return h('span', { class: `src ${st}`, title: about },
+    h('i'), 'Vision check', h('b', { text: `${done}/${total}` }),
+    S.rejectedN ? h('span', { text: `${S.rejectedN} off-brief, hidden` }) : null,
+    lost ? h('span', { title: "Their pictures couldn't be fetched for the check: they're shown unchecked", text: `${lost} unchecked` }) : null,
+    S.visSlow && st === 'run' ? h('span', { title: 'The check stalled on this device: results show before it has looked, and anything off-brief is hidden as it gets to it', text: 'slow here' }) : null);
 }
 function renderSources() {
   patch($('#sources'), [visionChip(), ...S.sources.map(s => {
@@ -337,7 +384,9 @@ function hunt(q) {
   for (const it of S.items) it.el?.remove();
   S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null; S.reading = false;
   S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.widerNote = ''; S.like = null; S.showBuild = null;
-  S.vis?.stop(); S.vis = null; S.rejectedN = 0; S.visErr = null;
+  S.vis?.stop(); S.vis = null; S.rejectedN = 0; S.visSlow = false;
+  // (Pictures wait for the check from the first result on, unless it already failed to start in this tab.)
+  S.visOn = canSee && !S.visErr;
   const strictness = S.strict;
   S.f.sources.clear(); S.f.origins.clear(); S.f.text = ''; $('#fText').value = '';
   S.startedAt = Date.now();
@@ -352,6 +401,7 @@ function hunt(q) {
     done: d => { S.doneInfo = d; finish(); },
   };
   const run = ++S.run;
+  watchVision(run);
   MODE.then(async health => {
     if (run !== S.run) return;
     if (health) {
@@ -392,17 +442,35 @@ async function wider(only) {
       + (capped ? `. ${capped} at today's free search limit (cached asks still work; it resets at midnight UTC)` : '') + (failed ? `. ${failed} didn't answer` : '') + '.';
   S.widening = false; render();
 }
-// Vision runs in a worker after results land and re-ranks them as checks come back.
+// A stall (the model still downloading on a slow line, a busy device): 6s with pictures waiting and no
+// check landing, and this hunt's results show unchecked; the check catches up and hides what's off-brief.
+function watchVision(run) {
+  clearInterval(S.visWatch);
+  const since = Date.now();
+  S.visWatch = setInterval(() => {
+    if (S.run !== run && S.run !== run + 1 || !S.visOn || S.visSlow) return clearInterval(S.visWatch);
+    const idle = S.vis ? S.vis.progress().idle : Date.now() - since;
+    if (idle > 6000 && S.items.some(it => !it.held && waits(it))) { S.visSlow = true; render(); renderSources(); }
+  }, 1000);
+}
+// Vision runs in workers as results land and re-ranks them as checks come back.
 async function startVision(intent, strictness, run) {
-  const V = await loadVision().catch(() => null);
-  if (!V?.supported() || run !== S.run || !intent) return;
+  const live = () => run === S.run || S.run === run + 1; // finish() bumps run once
+  const off = e => { if (!live()) return; S.visOn = false; S.visErr = e ? String(e.message || e).slice(0, 120) : null; render(); renderSources(); };
+  const V = await loadVision().catch(e => (off(e), null));
+  if (!V || !live() || !intent) return;
+  if (!V.supported()) return off(null);
   const { withVision } = await loadRank();
+  // (A failure to start is reported, and the next hunt tries again; once it starts, the report goes.)
+  V.init().then(() => { if (S.visErr) { S.visErr = null; renderSources(); } }, off);
   S.vis = V.session(intent, results => {
-    if (run !== S.run && S.run !== run + 1) return; // finish() bumps run once
+    if (!live()) return;
     let rejected = 0;
     for (const [id, v] of results) {
       const it = S.byId.get(id);
       if (!it) continue;
+      if (v.failed) { it.visionLost = true; continue; } // shown unchecked (the chip says how many)
+      it.look = v; // (what the check saw, kept for ?debug)
       it.dupOf = v.dupOf || null; // the same picture, already shown from a better-ranked result
       const r = withVision({ ...it, score: it.base ?? it.score }, v, strictness);
       it.rejected = !r; if (!r) { rejected++; continue; }
@@ -439,6 +507,9 @@ function openLb(it) {
   $('#lbDesc').textContent = (it.desc || '').slice(0, 1200);
   const open = $('#lbOpen');
   if (safe(it.url)) { open.href = it.url; open.hidden = false; } else open.hidden = true;
+  const cp = $('#lbCopy');
+  cp.hidden = !canCopy || !(m.type === 'image' || m.type === 'gif');
+  cp.textContent = 'Copy image'; cp.disabled = false;
   updateLbPin();
   $('#lb').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -451,6 +522,25 @@ $('#lbPrev').onclick = () => stepLb(-1);
 $('#lbNext').onclick = () => stepLb(1);
 $('#lbPin').onclick = () => lbItem && togglePin(lbItem);
 $('#lbSimilar').onclick = () => lbItem && moreLike(lbItem);
+// Copy image: the picture as a PNG on the clipboard, to paste straight into Figma, FigJam, Keynote or a doc.
+// (Through wsrv.nl, the same open image proxy the vision check uses: any host, with CORS, GIFs as their first
+// frame, at up to 2400px. The clipboard takes PNG only.)
+const canCopy = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write;
+async function copyImage(it) {
+  const m = it?.media, b = $('#lbCopy');
+  if (!canCopy || !m || b.hidden || b.disabled) return;
+  const src = m.full || m.src;
+  b.disabled = true; b.textContent = 'Copying…';
+  try {
+    // (The blob's promise goes in as is: Safari only allows a write started by the click itself.)
+    const png = fetch(`https://wsrv.nl/?url=${encodeURIComponent(src)}&w=2400&h=2400&fit=inside&we&output=png`)
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(x => new Blob([x], { type: 'image/png' }));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    b.textContent = 'Copied: paste it anywhere';
+  } catch { b.textContent = "Couldn't copy: try Open source"; }
+  setTimeout(() => { if (lbItem === it) { b.textContent = 'Copy image'; b.disabled = false; } }, 2200);
+}
+$('#lbCopy').onclick = () => copyImage(lbItem);
 // "More like this": by look, among this hunt's results (the vision model's image vectors). Before
 // an image has been checked, or without vision, it hunts again with what the result is known for.
 function moreLike(it) {
@@ -474,6 +564,7 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') stepLb(-1);
   if (e.key.toLowerCase() === 'p') lbItem && togglePin(lbItem);
   if (e.key.toLowerCase() === 'm') lbItem && moreLike(lbItem);
+  if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !getSelection()?.toString()) copyImage(lbItem);
 });
 
 /* ---------- board ---------- */
@@ -526,7 +617,9 @@ function renderSize() { document.body.className = `size-${S.size}`; for (const b
 $('#fSize').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.size = b.dataset.v; try { localStorage.setItem('ph.size', S.size); } catch {} renderSize(); });
 // Reading the ask starts on a pause in typing: by Enter, its read is usually already in hand.
 let aheadT = null, aheadQ = '';
+let warmed = false;
 $('#q').addEventListener('input', e => {
+  if (!warmed && canSee) { warmed = true; loadVision().then(V => V.supported() && V.init()).catch(() => {}); }
   clearTimeout(aheadT);
   const q = e.target.value.trim();
   if (q.length < 6 || !q.includes(' ') || q.toLowerCase() === aheadQ) return;
@@ -536,7 +629,7 @@ $('#q').addEventListener('input', e => {
     aheadQ = q.toLowerCase(); lib.readAhead?.(q);
   }, 700);
 });
-$('#fText').addEventListener('input', e => { S.f.text = e.target.value; render(); });
+$('#fText').addEventListener('input', e => { S.f.text = e.target.value; render(); renderBrief(); });
 $('#fMin').addEventListener('input', e => { S.f.min = +e.target.value; $('#fMinOut').textContent = e.target.value; render(); });
 $('#fSort').addEventListener('change', e => { S.f.sort = e.target.value; render(); });
 $('#examples').replaceChildren(...EXAMPLES.map(x => h('button', { type: 'button', text: x, onclick: () => hunt(x) })));

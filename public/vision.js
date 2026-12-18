@@ -1,19 +1,37 @@
 // Vision check for live results: does each image look like an interface, and like the asked
-// pattern? Starts after the first results arrive, scores progressively, never blocks the grid.
-let worker = null, prompts = null, warm = null;
+// pattern? Starts with the first results and scores them best-ranked first, several at a time.
+import { counts } from './lib/rank.js';
+let workers = [], prompts = null, warm = null, failure = null;
 const waiting = new Map();
 const unpack = ({ s, q }) => { const b = atob(q), v = new Float32Array(b.length); for (let i = 0; i < b.length; i++) v[i] = ((b.charCodeAt(i) << 24) >> 24) * s; let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n) || 1; return v.map(x => x / n); };
 const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
-const CODEY = new Set(['code-editor', 'terminal', 'diff', 'devtools', 'node-editor', 'docs']);
-// Where designers put the work (screen libraries, galleries, shots, boards), a text-dense image is a
-// text-dense interface (a command palette, a table), not code: there "code" and "terminal" don't count.
-const DESIGNED = new Set(['library', 'gallery', 'platform', 'board', 'arena', 'flagship']);
 
 export function supported() {
   return typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && !navigator.connection?.saveData;
 }
+/** Why the check can't run on this device, once it has failed to start (null while fine). */
+export const failed = () => failure;
 
-async function init() {
+// A worker each for up to three cores' worth: images are checked side by side. The first one loads the
+// model (downloaded once, then cached); the others start once it is cached, so it downloads only once.
+const size = () => { const n = navigator.hardwareConcurrency || 4; return n >= 8 ? 3 : n >= 4 ? 2 : 1; };
+function spawn() {
+  const w = new Worker('vision-worker.js', { type: 'module' });
+  w.busy = 0;
+  // (A late answer, after its 20s timeout, was already counted off.)
+  w.onmessage = ({ data }) => { if (data.type === 'vec') { const cb = waiting.get(data.id); if (!cb) return; waiting.delete(data.id); w.busy--; cb(data); } };
+  return new Promise((res, rej) => {
+    const on = ({ data }) => {
+      if (data.type === 'ready') { w.removeEventListener('message', on); res(w); }
+      if (data.type === 'fail') { w.removeEventListener('message', on); w.terminate(); rej(new Error(data.error)); }
+    };
+    w.addEventListener('message', on);
+    w.postMessage({ type: 'warm' });
+  });
+}
+
+/** Loads the model and its prompts (once; call early to have it ready by the first results). */
+export function init() {
   if (warm) return warm;
   warm = (async () => {
     const p = await fetch('vision-prompts.json').then(r => r.json());
@@ -21,21 +39,16 @@ async function init() {
       labels: Object.fromEntries(Object.entries(p.labels).map(([k, v]) => [k, unpack(v)])),
       ui: p.ui.map(unpack), notUi: p.notUi.map(x => ({ v: unpack(x), p: x.p })),
     };
-    worker = new Worker('vision-worker.js', { type: 'module' });
-    worker.onmessage = ({ data }) => {
-      if (data.type === 'vec') { const cb = waiting.get(data.id); waiting.delete(data.id); cb?.(data.vec || null); }
-    };
-    await new Promise((res, rej) => {
-      const on = ({ data }) => { if (data.type === 'ready') { worker.removeEventListener('message', on); res(); } if (data.type === 'fail') rej(new Error(data.error)); };
-      worker.addEventListener('message', on);
-      worker.postMessage({ type: 'warm' });
-    });
+    workers = [await spawn()];
+    for (let i = 1; i < size(); i++) spawn().then(w => workers.push(w), () => {});
   })();
-  warm.catch(() => { warm = null; });
+  warm.then(() => { failure = null; }, e => { failure = String(e?.message || e).slice(0, 120); warm = null; });
   return warm;
 }
 
 const frameOf = m => (m.type === 'image' || m.type === 'gif' ? m.src : m.poster || null);
+/** Can this result be checked (it has a picture: an image, a GIF, a video's poster)? */
+export const checkable = it => !!frameOf(it.media || {});
 
 // Two images this close are the same picture (re-saved, re-sized, re-encoded): measured on live
 // results, copies score 0.98-1.0 and different apps of one pattern stay under 0.9.
@@ -43,23 +56,25 @@ const SAME = 0.95;
 
 /**
  * A session per hunt. add(items) queues them; onUpdate(results) is called with
- * Map(id -> { ui, match, dupOf }) as checks land (match is a z-score among this hunt's images;
- * dupOf names the better-ranked copy of the same picture). similar(id) orders what's been seen by
- * how much it looks like that item.
+ * Map(id -> { ui, match, dupOf } | { failed: true }) as checks land (match is a z-score among this hunt's
+ * images; dupOf names the better-ranked copy of the same picture; failed: the picture couldn't be fetched).
+ * similar(id) orders what's been seen by how much it looks like that item.
  */
 export function session(intent, onUpdate, { concurrency = 3 } = {}) {
-  let stopped = false;
-  const queue = [], raw = new Map(), queued = new Set(), vecs = new Map(), rank = new Map(), dupOf = new Map();
+  let stopped = false, last = Date.now();
+  const queue = [], raw = new Map(), queued = new Set(), vecs = new Map(), rank = new Map(), dupOf = new Map(), lost = new Set();
   // (A pattern only the language model named has no picture prompt: no likeness score for it.)
   const slots = (intent?.slots || []).map(s => s.ids).filter(ids => ids.length);
-  const codey = slots.flat().some(id => CODEY.has(id));
-  let active = 0;
+  // (Which "not an interface" prompts count, per source: rank.js's counts(), shared with the tests.)
+  const negs = new Map();
+  const negFor = key => { if (!negs.has(key)) negs.set(key, prompts.notUi.filter(x => counts(x.p, intent, key)).map(x => x.v)); return negs.get(key); };
   function result() {
     const vals = [...raw.values()].filter(r => r.s != null).map(r => r.s);
     const m = vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
     const sd = Math.sqrt(vals.reduce((a, b) => a + (b - m) ** 2, 0) / (vals.length || 1)) || 0.02;
     const out = new Map();
     for (const [id, r] of raw) out.set(id, { ui: r.ui, match: r.s == null || vals.length < 6 ? null : (r.s - m) / sd, dupOf: dupOf.get(id) || null });
+    for (const id of lost) out.set(id, { failed: true });
     return out;
   }
   // The same picture twice: the copy from the better-ranked result stays.
@@ -71,8 +86,8 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
       if (drop === id) return;
     }
   }
-  function score(vec, designed) {
-    const neg = prompts.notUi.filter(x => !((codey || designed) && /code|terminal|log/.test(x.p))).map(x => x.v);
+  function score(vec, sourceKey) {
+    const neg = negFor(sourceKey);
     const lg = [...prompts.ui, ...neg].map(v => 100 * dot(vec, v)), mx = Math.max(...lg);
     const ex = lg.map(x => Math.exp(x - mx)), z = ex.reduce((a, b) => a + b, 0);
     const ui = ex.slice(0, prompts.ui.length).reduce((a, b) => a + b, 0) / z;
@@ -82,15 +97,24 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
   }
   let flush = null;
   const emit = () => { if (!flush) flush = setTimeout(() => { flush = null; if (!stopped) onUpdate(result()); }, 250); };
-  async function pump() {
-    while (!stopped && active < concurrency && queue.length) {
-      const it = queue.shift();
-      active++;
-      const vec = await new Promise(res => { waiting.set(it.id, res); worker.postMessage({ type: 'embed', id: it.id, src: frameOf(it.media) }); setTimeout(() => { if (waiting.has(it.id)) { waiting.delete(it.id); res(null); } }, 20000); });
-      active--;
-      if (stopped) return;
-      if (vec) { vecs.set(it.id, vec); twins(it.id, vec); raw.set(it.id, score(vec, DESIGNED.has(it.sourceKey))); emit(); }
-      pump();
+  // The least busy worker, if any has room.
+  const free = () => workers.filter(w => w.busy < concurrency).sort((a, b) => a.busy - b.busy)[0];
+  function pump() {
+    let w;
+    while (!stopped && queue.length && (w = free())) {
+      const it = queue.shift(), worker = w;
+      worker.busy++;
+      new Promise(res => {
+        waiting.set(it.id, res);
+        worker.postMessage({ type: 'embed', id: it.id, src: frameOf(it.media) });
+        setTimeout(() => { if (waiting.has(it.id)) { waiting.delete(it.id); worker.busy--; res(null); } }, 20000);
+      }).then(data => {
+        if (stopped) return;
+        last = Date.now();
+        if (data?.vec) { vecs.set(it.id, data.vec); twins(it.id, data.vec); raw.set(it.id, score(data.vec, it.sourceKey)); }
+        else lost.add(it.id); // couldn't be fetched (or timed out): the visitor is told, the result isn't held back
+        emit(); pump();
+      });
     }
   }
   return {
@@ -102,9 +126,10 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
       if (stopped) return;
       // Best-ranked first: they're what the visitor sees.
       queue.push(...fresh); queue.sort((a, b) => b.score - a.score);
+      last = Date.now();
       pump();
     },
-    progress: () => ({ done: raw.size, total: queued.size }),
+    progress: () => ({ done: raw.size, lost: lost.size, total: queued.size, idle: Date.now() - last, workers: workers.length }),
     has: id => vecs.has(id),
     /** Every checked result by likeness to this one, most alike first (copies left out). */
     similar(id) {

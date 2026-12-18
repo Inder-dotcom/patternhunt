@@ -1024,3 +1024,98 @@ test('feed: thumbnails and page strips sink, videos are not judged by their post
   const tiny = { id: 'tiny', sourceKey: 'board', source: 'Pinterest', score: 76, media: { type: 'image' }, px: { w: 236, h: 300 } };
   assert.equal(arrange([tiny, big]).design[0].id, 'big');
 });
+
+test('captions: a portrait, an icon or an abstract render is not interface work, unless the ask is for one', async () => {
+  const { offScreen, shapeOf, score } = await import('../lib/rank.js');
+  assert.ok(offScreen('A smiling woman with curly hair looks at the camera.'));
+  assert.ok(offScreen('Portrait of a young man in a studio, cinematic lighting.'));
+  assert.ok(offScreen('The image shows a minimalist logo for an AI startup.'));
+  assert.ok(offScreen('An app icon for an AI assistant with a gradient.'), '"app icon" is an icon, not an app');
+  assert.ok(offScreen('A glowing purple orb on a black background.'));
+  // A screen or a device in sight: interface work, whoever is in the picture.
+  assert.equal(offScreen('A woman using a chat app on her phone.'), false);
+  assert.equal(offScreen('A chat interface where the assistant replies to a question.'), false);
+  assert.equal(offScreen('A dashboard with charts and a sidebar. A man smiles in the hero photo.'), false, 'only the first sentence says what the picture is');
+  // Some asks are for the small thing itself, or for the glow.
+  const toggle = shapeOf(understand('animated toggle switch')), orb = shapeOf(understand('ai voice orb')), chat = shapeOf(understand('ai chat interface'));
+  assert.deepEqual([toggle.small, chat.small, chat.orby, orb.orby], [true, false, false, true]);
+  assert.equal(offScreen('A 3D icon of a toggle switch.', toggle), false);
+  assert.equal(offScreen('A glowing purple orb on a black background.', orb), false);
+  assert.ok(offScreen('A smiling woman with curly hair looks at the camera.', { small: true, orby: true }), 'a portrait never is');
+  assert.equal(shapeOf(understand('ai interfaces')).small, false, 'a family ask is about its screens');
+  // In the ranking: a portrait captioned with the ask's words is out.
+  const intent = understand('ai chat interface');
+  const shot = desc => ({ id: desc, title: 'Chatbot concept', desc, described: true, echo: ['ai chat interface'], url: 'https://dribbble.com/shots/9', context: 'Dribbble', media: { type: 'image', src: 'https://cdn.dribbble.com/9.png' }, sourceKey: 'platform', native: true });
+  assert.equal(rankScore(shot('A smiling young woman with headphones, for a chatbot assistant brand.'), intent, 'explore'), null);
+});
+
+test('vision: which "not an interface" prompts count, per source and ask', async () => {
+  const { counts } = await import('../lib/rank.js');
+  const TAX = (await import('../lib/taxonomy.js')).default;
+  const chat = understand('ai chat interface'), toggle = understand('animated toggle switch'), orb = understand('ai voice orb'), code = understand('code editor diff view');
+  for (const p of ['a logo', "a portrait photo of a person's face", 'an AI-generated portrait', 'an app icon', 'a glowing orb', 'a character illustration'])
+    assert.ok(TAX.notUi.includes(p), `the vision check has a "${p}" prompt`);
+  assert.ok(counts('a logo', chat, 'platform'), 'a logo is never code');
+  assert.equal(counts('a screenshot of source code', chat, 'platform'), false, 'a dense screen on a design source is not code');
+  assert.ok(counts('a screenshot of source code', chat, 'web'));
+  assert.equal(counts('a screenshot of source code', code, 'web'), false, 'for a code ask, code is the pattern');
+  assert.equal(counts('an app icon', toggle, 'platform'), false);
+  assert.ok(counts('an app icon', chat, 'platform'));
+  assert.equal(counts('a glowing orb', orb, 'board'), false);
+  assert.ok(counts('a glowing orb', chat, 'board'));
+  for (const q of [toggle, orb, chat]) assert.ok(counts("a portrait photo of a person's face", q, 'platform'));
+  // The page's form of the intent (mods as names) reads the same.
+  assert.equal(counts('a glowing orb', publicIntent(understand('glassmorphism dashboard')), 'board'), false);
+});
+
+test('vision: exploring loosens the pattern, not what counts as an interface; vouched captions must look the part', async () => {
+  const { withVision } = await import('../lib/rank.js');
+  const web = { id: 'w', base: 70, score: 70, sourceKey: 'web', media: { type: 'image' } };
+  assert.equal(withVision(web, { ui: 0.08, match: 1 }, 'explore'), null, 'a portrait is out even exploring');
+  assert.ok(withVision(web, { ui: 0.3, match: 1 }, 'explore'));
+  assert.equal(withVision(web, { ui: 0.3, match: 1 }, 'strict'), null);
+  const v = { ...web, sourceKey: 'library', vouch: true };
+  assert.equal(withVision(v, { ui: 0.9, match: -0.3 }, 'strict'), null, 'only said in the search\'s words, and doesn\'t look like it');
+  assert.ok(withVision(v, { ui: 0.9, match: 0.4 }, 'strict'));
+  assert.equal(withVision(v, { ui: 0.5, match: null }, 'strict'), null);
+  assert.ok(withVision(v, { ui: 0.7, match: null }, 'strict'));
+});
+
+test('rank: a caption that repeats the search is vouched for on design sources by a word of its own, or by its page', () => {
+  const intent = understand('ai chat interface');
+  const shot = (desc, o = {}) => ({ id: desc, title: desc.split('.')[0], desc, described: true, echo: ['ai chat interface'], url: 'https://mobbin.com/screens/1', context: 'Mobbin', media: { type: 'image', src: 'https://bytescale.mobbin.com/1.png' }, sourceKey: 'library', native: true, ...o });
+  assert.equal(rankScore(shot('An AI chat interface with a clean layout and a message input.'), intent), null, 'only the search\'s words');
+  const v = rankScore(shot('An AI chat interface with a clean layout, an assistant reply and a message input.'), intent);
+  assert.ok(v?.vouch, 'one word of the family of its own: shown if it looks like the pattern');
+  assert.equal(rankScore(shot('An AI chat interface with a clean layout, an assistant reply and a message input.', { sourceKey: 'web', url: 'https://example.com/a', context: 'example.com', native: false }), intent), null, 'not on the open web');
+  // The page's own title was written by its author, not for the search.
+  const p = rankScore(shot('An AI chat interface with a clean layout and a message input.', { pageTitle: 'ChatGPT iOS conversation screens' }), intent);
+  assert.ok(p && !p.vouch);
+  // Named by the product: the pattern's own products.
+  assert.deepEqual(understand('chatgpt app').slots.map(s => s.ids[0]), ['ai-chat']);
+  assert.ok(rankScore(shot('The ChatGPT mobile interface shows a conversation with a reply.'), intent));
+});
+
+test('intent: one click to a sharper search; a product named beside its pattern is asked for itself', async () => {
+  const { refinements } = await import('../lib/intent.js');
+  const chat = refinements(understand('ai chat interface'));
+  const of = k => chat.filter(r => r.kind === k).map(r => r.text);
+  assert.ok(of('near').includes('ai thinking loading animation'), 'the family\'s other patterns');
+  assert.ok(!of('near').includes('ai chat interface'), 'not the ask itself');
+  assert.deepEqual(of('variant'), ['on mobile', 'on desktop', 'dark mode']);
+  assert.ok(of('product').includes('Claude') && chat.find(r => r.text === 'Claude').q === 'Claude ai chat interface');
+  assert.ok(refinements(understand('ai patterns')).filter(r => r.kind === 'near').length >= 6, 'a family ask: its own patterns');
+  assert.deepEqual(refinements(understand('ai chat interface mobile dark mode')).filter(r => r.kind === 'variant'), [], 'already said');
+  assert.deepEqual(understand('Claude ai chat interface').must, ['claude']);
+  assert.deepEqual(understand('claude app').must, [], 'the alias itself names the pattern');
+  assert.deepEqual(refinements(understand('Raycast ai chat interface')).filter(r => r.kind === 'product'), [], 'a product already chosen');
+});
+
+test('feed: shipped work by teams known for their craft leads among equals', async () => {
+  const { tasteOf, arrange } = await import('../lib/feed.js');
+  assert.ok(tasteOf({ source: 'Raycast' }) && tasteOf({ title: 'Linear issue view' }) && tasteOf({ desc: 'The ChatGPT mobile interface, curated by Mobbin' }));
+  assert.equal(tasteOf({ desc: 'A linear gradient background with an arc of dots.' }), false);
+  assert.equal(tasteOf({ desc: 'A cursor hovers over a button.' }), false);
+  const a = mk({ id: 'a', score: 80, source: 'Are.na', title: 'AI Chat' }), b = mk({ id: 'b', score: 78, source: 'Notion', sourceKey: 'flagship', title: 'Notion AI chat' });
+  assert.deepEqual(arrange([a, b]).design.map(x => x.id), ['b', 'a']);
+});
