@@ -49,12 +49,15 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           OWNER: ${{ github.repository_owner }}
         run: |
           ORIGINS="https://${OWNER,,}.github.io,http://localhost:4173"
           npx --yes wrangler@4 deploy --var "ALLOWED_ORIGINS:$ORIGINS" 2>&1 | tee deploy.log
           if [ -n "$TAVILY_API_KEY" ]; then printf '%s' "$TAVILY_API_KEY" | npx --yes wrangler@4 secret put TAVILY_API_KEY; fi
           if [ -n "$BRAVE_API_KEY" ]; then printf '%s' "$BRAVE_API_KEY" | npx --yes wrangler@4 secret put BRAVE_API_KEY; fi
+          # Products' demo videos (free YouTube Data API key): optional.
+          if [ -n "$YOUTUBE_API_KEY" ]; then printf '%s' "$YOUTUBE_API_KEY" | npx --yes wrangler@4 secret put YOUTUBE_API_KEY && echo "videos=1" >> "$GITHUB_OUTPUT"; fi
           if [ -z "$TAVILY_API_KEY$BRAVE_API_KEY" ]; then echo "::warning::TAVILY_API_KEY secret missing: the proxy will answer 503"; fi
           URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           echo "Proxy: $URL"
@@ -62,6 +65,7 @@ jobs:
       - name: Assemble site
         env:
           DESIGN_PROXY: ${{ vars.DESIGN_PROXY_URL || steps.proxy.outputs.url }}
+          DESIGN_VIDEOS: ${{ steps.proxy.outputs.videos }}
         run: ./scripts/build-site.sh
       - uses: actions/configure-pages@v5
         with:

@@ -7,6 +7,9 @@
 //   galleries  Awwwards, Godly, Land-book, Siteinspire…: award-level websites
 //   flagship   the products known for their craft (Linear, Notion, Airtable, Attio, Raycast…): their own
 //              pages show the pattern as shipped, at the bar set by their teams
+//   kits       component kits whose previews are the interaction itself (21st.dev, Aceternity, Magic UI…)
+//   motion     interaction and motion showcases (Design Spells, 60fps, Spotted in Prod, Codrops, Rive…)
+//   launches   what launched in the last month (Product Hunt, Peerlist, Uneed, BetaList…): search results only
 //   web        anywhere (stock-photo sites excluded)
 //   products   a feature as shipped, on the product's own pages: the site names the products known for the
 //              pattern (?sites=notion.com,airtable.com…) and each page's pictures come with their alt text and
@@ -16,6 +19,8 @@
 //   GET /web?q=ai+autofill+column&group=products&sites=notion.com,airtable.com
 //       → { q, group, sites, pages: [{ url, title, images }], items: [{ src, desc, alt, heading, near, site, page, title }] }
 //   (alt: a second phrasing, tried only when the first finds next to nothing: search is literal.)
+//   GET /videos?q=notion+ai+autofill  → { q, items: [{ id, title, desc, channel, published, poster, duration, views }] }
+//       YouTube (YOUTUBE_API_KEY, free: 100 searches a day), kept a week at the edge: official demos of shipped features.
 //   GET /design?q=…&sites=dribbble.com,…   → the earlier per-site shape, still served
 //
 // Search runs on Tavily (free: 1,000 searches a month, TAVILY_API_KEY) or Brave (BRAVE_API_KEY).
@@ -33,8 +38,17 @@ const GROUPS = {
     'cal.com', 'amie.so', 'cursor.com', 'replit.com', 'lovable.dev', 'warp.dev', 'zed.dev', 'claude.com', 'anthropic.com', 'openai.com',
     'chatgpt.com', 'perplexity.ai', 'pitch.com', 'tldraw.com', 'miro.com', 'whimsical.com', 'spline.design', 'rive.app', 'krea.ai', 'runwayml.com',
     'mercury.com', 'ramp.com', 'brex.com', 'loom.com', 'intercom.com', 'front.com', 'shortwave.com', 'todoist.com', 'readwise.io', 'jitter.video'],
+  kits: ['21st.dev', 'aceternity.com', 'magicui.design', 'reactbits.dev', 'ui.shadcn.com', 'motion-primitives.com', 'animata.design', 'cult-ui.com',
+    'originui.com', 'uiverse.io', 'hover.dev', 'skiper-ui.com', 'ui8.net', 'untitledui.com'],
+  motion: ['designspells.com', '60fps.design', 'spottedinprod.com', 'uisources.com', 'tympanus.net', 'saasframe.io', 'lottiefiles.com', 'rive.app',
+    'codepen.io', 'rauno.me', 'emilkowal.ski', 'motion.dev'],
+  launches: ['producthunt.com', 'peerlist.io', 'uneed.best', 'betalist.com', 'microlaunch.net', 'launchingnext.com', 'theresanaiforthat.com'],
   web: [],
 };
+// Groups whose pictures live on CDNs named for nobody (imgix, CloudFront, Supabase): the page says whose they are.
+const ANY_HOST = new Set(['flagship', 'kits', 'motion', 'launches']);
+// Groups that only want what is new: Tavily's time range (retried without it if refused).
+const RECENT = { launches: 'month' };
 const SITES = new Set(Object.values(GROUPS).flat());
 const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 // Never useful as interface inspiration: stock photography and template marketplaces.
@@ -60,6 +74,7 @@ function siteOf(u, sites) {
   let h = '';
   try { h = new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; }
   if (/(^|\.)pinimg\.com$/.test(h)) return 'pinterest.com';
+  if (/^ph-(files|static)\.imgix\.net$/.test(h) && (!sites.length || sites.includes('producthunt.com'))) return 'producthunt.com';
   for (const s of sites) {
     const brand = s.split('.')[0];
     if (h === s || h.endsWith(`.${s}`) || (brand.length > 4 && h.includes(brand))) return s;
@@ -101,10 +116,17 @@ function searchImages(d, sites, anyHost) {
 }
 
 /** One Tavily search over a group: its images (with descriptions), each tied to the page it most likely came from. */
-async function tavily(q, sites, env, anyHost = false) {
+async function tavily(q, sites, env, { anyHost = false, recent = null } = {}) {
   const body = { query: q, search_depth: 'basic', max_results: 20, include_images: true, include_image_descriptions: true };
   if (sites.length) body.include_domains = sites; else body.exclude_domains = EXCLUDE;
-  return searchImages(await tavilyCall(body, env), sites, anyHost);
+  if (recent) body.time_range = recent;
+  let d;
+  try { d = await tavilyCall(body, env); } catch (e) {
+    // A plan or API version without time ranges: the same search, any date.
+    if (!recent || !/ 4(00|22)$/.test(String(e.message))) throw e;
+    delete body.time_range; d = await tavilyCall(body, env);
+  }
+  return searchImages(d, sites, anyHost);
 }
 
 /** A feature on the products' own pages: every page's pictures with the page's own words, then the search's described ones. */
@@ -140,15 +162,56 @@ async function brave(q, site, env) {
 }
 
 /** Spends one search from today's budget, or says the budget is used up. Counted per edge location. */
-async function spend(env, cache) {
-  const cap = env.DAILY_SEARCHES == null ? 100 : +env.DAILY_SEARCHES;
+async function spend(env, cache, kind = 'search') {
+  const cap = kind === 'video' ? (env.DAILY_VIDEO_SEARCHES == null ? 80 : +env.DAILY_VIDEO_SEARCHES) : env.DAILY_SEARCHES == null ? 100 : +env.DAILY_SEARCHES;
   if (!cap) return true;
-  const key = new Request(`https://cache.patternhunt/budget/${new Date().toISOString().slice(0, 10)}`);
+  const key = new Request(`https://cache.patternhunt/budget/${kind === 'video' ? 'video/' : ''}${new Date().toISOString().slice(0, 10)}`);
   const hit = await cache.match(key);
   const used = hit ? +(await hit.text()) || 0 : 0;
   if (used >= cap) return false;
   await cache.put(key, new Response(String(used + 1), { headers: { 'cache-control': 'public, max-age=90000' } }));
   return true;
+}
+
+const YT = 'https://www.googleapis.com/youtube/v3';
+const ytSecs = iso => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso || '') || []; return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0); };
+const unhtml = t => String(t || '').replace(/&(amp|quot|#39|apos|lt|gt);/g, (_, e) => ({ amp: '&', quot: '"', '#39': "'", apos: "'", lt: '<', gt: '>' })[e]);
+
+/** YouTube's embeddable videos for a question, with length and views: one search (100 of the day's 10,000 units) and one stats call (1). */
+async function youtube(q, env) {
+  const s = await fetch(`${env.YOUTUBE_URL || YT}/search?part=snippet&type=video&maxResults=15&videoEmbeddable=true&safeSearch=strict&relevanceLanguage=en&q=${encodeURIComponent(q)}&key=${env.YOUTUBE_API_KEY}`);
+  if (!s.ok) throw new Error(`youtube ${s.status}`);
+  const d = await s.json();
+  const ids = (d.items || []).map(i => i.id?.videoId).filter(Boolean);
+  let stats = {};
+  if (ids.length) {
+    const v = await fetch(`${env.YOUTUBE_URL || YT}/videos?part=statistics,contentDetails&id=${ids.join(',')}&key=${env.YOUTUBE_API_KEY}`);
+    if (v.ok) stats = Object.fromEntries(((await v.json()).items || []).map(x => [x.id, x]));
+  }
+  return (d.items || []).filter(i => i.id?.videoId).map(i => {
+    const id = i.id.videoId, sn = i.snippet || {}, st = stats[id] || {}, th = sn.thumbnails || {};
+    return {
+      id, title: unhtml(sn.title), desc: unhtml(sn.description).slice(0, 300), channel: unhtml(sn.channelTitle), published: sn.publishedAt || null,
+      poster: (th.maxres || th.high || th.medium || th.default || {}).url || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+      duration: ytSecs(st.contentDetails?.duration), views: +st.statistics?.viewCount || 0,
+    };
+  });
+}
+
+async function videos(url, env, ctx, cors) {
+  if (!env.YOUTUBE_API_KEY) return json({ error: 'YOUTUBE_API_KEY not set on the worker' }, 503, cors.headers);
+  const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
+  if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);
+  const key = new Request(`https://cache.patternhunt/videos?q=${encodeURIComponent(q)}&v=1`);
+  const cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
+  if (!(await spend(env, cache, 'video'))) return json({ error: 'daily video budget used up: cached searches still work, new ones resume tomorrow' }, 429, cors.headers);
+  let body;
+  try { body = { q, items: await youtube(q, env) }; } catch (e) { return json({ error: String(e.message || e) }, 502, cors.headers); }
+  // Demo videos don't change: a week at the edge.
+  ctx.waitUntil(cache.put(key, json(body, 200, {}, 604800)));
+  return json(body, 200, cors.headers);
 }
 
 export default {
@@ -157,7 +220,8 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors.headers });
     if (!cors.ok) return json({ error: 'origin not allowed' }, 403, cors.headers);
     const url = new URL(req.url);
-    if (!['/web', '/design'].includes(url.pathname) || req.method !== 'GET') return json({ error: 'not found' }, 404, cors.headers);
+    if (!['/web', '/design', '/videos'].includes(url.pathname) || req.method !== 'GET') return json({ error: 'not found' }, 404, cors.headers);
+    if (url.pathname === '/videos') return videos(url, env, ctx, cors);
     if (!env.TAVILY_API_KEY && !env.BRAVE_API_KEY) return json({ error: 'TAVILY_API_KEY not set on the worker' }, 503, cors.headers);
     const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
     if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);
@@ -191,9 +255,9 @@ export default {
           ctx.waitUntil(cache.put(key, json(body, 200, {}, 604800)));
           return json(body, 200, cors.headers);
         }
-        const anyHost = group === 'flagship';
-        let items = await tavily(q, sites, env, anyHost), used = q;
-        if (items.length < 2 && alt && alt !== q && await spend(env, cache)) { const more = await tavily(alt, sites, env, anyHost); if (more.length > items.length) { items = more; used = alt; } }
+        const opts = { anyHost: ANY_HOST.has(group), recent: RECENT[group] || null };
+        let items = await tavily(q, sites, env, opts), used = q;
+        if (items.length < 2 && alt && alt !== q && await spend(env, cache)) { const more = await tavily(alt, sites, env, opts); if (more.length > items.length) { items = more; used = alt; } }
         body = { q: used, group, items };
       } catch (e) { return json({ error: String(e.message || e) }, 502, cors.headers); }
     } else {

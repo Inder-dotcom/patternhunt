@@ -23,17 +23,23 @@ Every search is live. Nothing comes from a pre-built library.
    - **Must include:** the ask's other content words. In "AI patterns for legal research", results must mention legal research. Quality words ("smooth", "clean") and style references ("like Linear") are never required.
    - AI is split into 21 specific patterns: chat, suggestions, thinking state, inline suggestions, agent runs, copilot panel, prompt input, citations, AI search, tool calls, approvals, response feedback, model picker, context and attachments, suggested edits, errors, history, memory, image generation, voice and generative UI. A bare "AI" still covers all of them.
    - Platform words narrow the search: iOS → Swift, Android → Kotlin, Flutter → Dart. Style words (dark, glass, premium) and "flagship" are boosts, and `-word` excludes.
+   - **Fresh:** asking for what's new ("latest", "launches", "launched this week", "new AI tools", "2026") runs the launch boards straight away. These words are never required in results.
    - The brief under the search bar shows how the ask was read, in one line that keeps every part of it: the pattern, the user's own words for it, the style, the platform, where it lives, what it's about and the words results must show.
 2. **Fetch live, in parallel.** Each source is searched for the pattern as plainly as designers name it ("command palette", "ai chat suggested prompts", "saas pricing page"), because image search is literal and extra words lose results. The order of sources is the order of craft:
-   - **Shipped products:** for about 80 patterns the taxonomy names the products known for them, best first. For example, AI in tables lists Notion AI autofill, Airtable AI field, Attio AI attributes, Clay, Coda, Excel Copilot and Sheets Gemini. Command palette lists Linear, Raycast and Superhuman. Mobile components list Apple's Human Interface Guidelines and Material 3, and AI patterns list Shape of AI. Each product is searched on its own site, and each picture on its pages comes with that page's own words for it: the alt text, the heading above and the lines around it. The best three run with every hunt; five more wait for **Search wider**.
+   - **Shipped products:** for about 80 patterns the taxonomy names the products known for them, best first. For example, AI in tables lists Notion AI autofill, Airtable AI field, Attio AI attributes, Clay, Coda, Excel Copilot and Sheets Gemini. Command palette lists Linear, Raycast and Superhuman. Mobile components list Apple's Human Interface Guidelines and Material 3, and AI patterns list Shape of AI. Each product is searched on its own site, and each picture on its pages comes with that page's own words for it: the alt text, the heading above and the lines around it. The best three run with every hunt; five more wait for **Search wider**. Recordings on those pages (a `<video>`, a link to an .mp4) come in as videos.
+   - **Product demo videos:** the same products' own demos of the feature on YouTube ("Notion AI autofill"). A video from the product's own channel counts as shipped and skips the "is it UI" test, whatever its thumbnail shows. Other channels' videos get the usual checks, and tutorials stay out in Strict. This needs the proxy's YouTube key (below).
    - **Shipped screens** (`lib/live/web.js`): Mobbin, Page Flows, Refero, Screensdesign, Nicelydone, SaaS Interface. These are real apps' screens, each with a description of what it shows, and the description is what's matched.
    - **Award galleries:** Awwwards, Godly, Land-book, Siteinspire, Saaspo, Lapa Ninja, One Page Love. These run first for website asks (landing, pricing, hero, scroll). For product asks they wait for **Search wider**.
    - **Boards:** Pinterest, Savee and Cosmos, through the search proxy. **Are.na** (`lib/live/arena.js`) is free and searched directly. Its channels named after the pattern ("UI Onboarding", "Command Palette") are ranked by curation: followers, the curator's following, size and freshness. Their newest saves come in.
    - **Shots:** Dribbble and Behance.
    - **Flagship products:** about 60 teams known for their craft (Linear, Notion, Airtable, Attio, Clay, Rows, Raycast, Arc, Superhuman, Vercel, Figma, Framer, Perplexity, Claude, Cursor…), searched together on their own pages. This runs for patterns whose products aren't named in the taxonomy.
+   - **Component kits:** 21st.dev, Aceternity UI, Magic UI, React Bits, shadcn/ui, Motion Primitives, Animata, Cult UI, Origin UI, Uiverse, Hover.dev, Skiper UI, UI8 and Untitled UI. Their previews are the component built and moving. They run first for component asks (toggle, slider, tabs, toast, AI prompt input, pricing, navbar…).
+   - **Motion:** Design Spells, 60fps, Spotted in Prod, UI Sources, Codrops, SaaSFrame, LottieFiles, Rive, CodePen, Rauno, Emil Kowalski and Motion. They run first when the ask wants movement: GIFs or videos, or a pattern that is movement (micro-interactions, transitions, loaders, drag and drop, scroll effects).
+   - **Fresh launches:** Product Hunt, Peerlist, Uneed, BetaList, Microlaunch, Launching Next and There's An AI For That, from the last month only, through search results (their pages aren't scraped). **Launched products, up close** then takes the two launches with the most on-brief pictures and searches the open web for each product and the pattern.
    - Boards mostly repost shots, so when a pattern's products are known they wait for **Search wider**.
    - Search is literal. When fewer than three results from a group show the pattern, the group tries a second phrasing once: how designers title it ("ai table") if the ask said it differently ("ai editing table").
    - **Open web:** anywhere, with stock and template sites excluded. It always waits for **Search wider**.
+   - Any source that waits can run on its own: click its chip under the search bar.
    - **GitHub · shipped PRs:** merged pull requests whose title names the pattern. Product teams (Zed, Ghostty, PostHog, Payload…) attach recordings of the exact UI they shipped. **GitHub · implementations:** repositories with the demo from their README. **Reddit**, plus **YouTube** and **Vimeo** with keys.
 3. **Rank on the text** (`lib/rank.js`). In Strict mode, the pattern must be named by the item itself, in its title or its repo or channel, not just mentioned in passing. The context and the required words may appear anywhere. AI-only patterns also need the item to be about AI: a strong word (AI, LLM, Copilot, Claude) or two weaker ones (assistant, model).
    - **Descriptions that only repeat the search are no evidence.** The search writes each image's description knowing what was searched, so a plain table found for "ai editing table" comes back as "an AI editing table with columns for Name…". Runs of two or more of the search's own words in a description don't count. The family (AI), the domain and the pattern must show in the rest, or in the page the image came from.
@@ -58,7 +64,7 @@ The vision prompts are pre-encoded in `public/vision-prompts.json`. Run `node sc
 |---|---|---|
 | GitHub (PRs + repos) | optional `GITHUB_TOKEN` | Without a token, about 5 hunts a minute per visitor. With a public-read fine-grained token (API keys dialog), about 15 |
 | Reddit | optional | Design and dev subreddits |
-| YouTube | `YOUTUBE_API_KEY` | Google Cloud console → enable "YouTube Data API v3" → API key |
+| YouTube | `YOUTUBE_API_KEY` | Google Cloud console → enable "YouTube Data API v3" → API key. As a repository secret, it gives every visitor the products' demo videos through the proxy |
 | Vimeo | `VIMEO_TOKEN` | developer.vimeo.com/apps → token with "public" scope |
 | Screen libraries, galleries, boards, shots, open web | via the search proxy (below) | Mobbin, Page Flows, Refero, Awwwards, Godly, Pinterest, Savee, Cosmos, Dribbble, Behance… |
 | Are.na | none | Curated channels, straight from the browser |
@@ -71,21 +77,24 @@ Query syntax: `"exact phrase"` forces words, `-word` excludes.
 ## Design sites (search proxy)
 
 Mobbin, Dribbble, Behance, Pinterest, Savee and the galleries have no open search API, and their terms forbid scraping. So they're searched through **Tavily** (free: 1,000 searches a month, no card), which indexes them. One domain-scoped search covers a whole group of sites and returns five images, each with a description of what it shows. The key must stay secret, so the site calls a tiny **Cloudflare Worker** (`proxy/worker.js`, free plan):
-- `GET /web?q=&group=` searches one group: `libraries`, `galleries`, `boards`, `shots`, `flagship` or `web`. With `alt=`, a second phrasing runs only when the first finds fewer than two images.
+- `GET /web?q=&group=` searches one group: `libraries`, `galleries`, `boards`, `shots`, `flagship`, `kits`, `motion`, `launches` or `web`. With `alt=`, a second phrasing runs only when the first finds fewer than two images. `launches` asks for the last month only.
 - `GET /web?q=&group=products&sites=notion.com` searches up to six product sites. It returns every picture on their best pages with the page's own words for it, plus the search's described images. Stock and template sites are refused.
+- `GET /videos?q=` searches YouTube for embeddable videos (with the optional `YOUTUBE_API_KEY` secret: free, 100 searches a day). Answers are kept a week, and `DAILY_VIDEO_SEARCHES` (default 80) caps a day.
 - It holds the search key as a Worker secret and answers only this site's origins.
 - Each answer is cached at the edge for 12 hours and shared across visitors, so repeat asks are free. Product searches are cached for a week, so a pattern's products cost their searches once a week, whatever words the ask used.
 - A daily budget (`DAILY_SEARCHES`, default 100, counted per Cloudflare location) stops a burst from draining the month. Cached asks keep working past it.
 - A hunt spends about 2–4 searches on shots and libraries (or galleries, for website asks). A group whose results rarely show the pattern spends 1 more on a second phrasing.
 - For a pattern with known products, the first ask of the week spends 3 more on its products. Otherwise flagship products and boards cost 1–2 each.
-- **Search wider** spends 2–3 searches on the groups, plus up to 5 on more products.
-- That's roughly 150–250 new asks a month on the free plan. Are.na, GitHub and Reddit cost nothing.
+- Component asks spend 1–2 more on kits. Asks for movement spend 1–2 more on motion. Asks for what's new spend 1–2 more on launches.
+- **Search wider** spends 1–2 searches per waiting group, plus up to 5 on more products and 2 on launched products up close. A single chip spends only its own.
+- That's roughly 100–200 new asks a month on the free plan. Repeats within 12 hours, Are.na, GitHub, Reddit and the vision check cost nothing. Heavy use needs a paid Tavily plan.
 - The Brave Search API (`BRAVE_API_KEY`, paid) still serves the older `/design` route.
 
 One-time setup, in the repo's **Settings → Secrets and variables → Actions**:
 1. `TAVILY_API_KEY`: app.tavily.com, free plan (or `BRAVE_API_KEY`, which is paid).
 2. `CLOUDFLARE_API_TOKEN`: dash.cloudflare.com → My Profile → API Tokens → "Edit Cloudflare Workers" template.
 3. `CLOUDFLARE_ACCOUNT_ID`: shown on the Workers & Pages overview page. Open Workers once so your `workers.dev` subdomain exists.
+4. Optional: `YOUTUBE_API_KEY` (Google Cloud console → enable "YouTube Data API v3" → Credentials → API key) for the products' demo videos.
 
 The next Pages build deploys the worker and points the site at it. To host the proxy elsewhere, set the repository variable `DESIGN_PROXY_URL` instead.
 

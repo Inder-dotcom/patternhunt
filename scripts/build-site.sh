@@ -14,6 +14,9 @@ else
   echo "no $T: vision check disabled (npm i --no-save @huggingface/transformers@3)"
 fi
 # Where the search proxy lives (written by CI after deploying proxy/worker.js).
-if [ -n "${DESIGN_PROXY:-}" ]; then printf '{"DESIGN_PROXY":"%s"}\n' "$DESIGN_PROXY" > site/config.json; else echo '{}' > site/config.json; fi
+# DESIGN_VIDEOS: the proxy has a YouTube key, so products' demo videos can be searched.
+if [ -n "${DESIGN_PROXY:-}" ]; then
+  printf '{"DESIGN_PROXY":"%s"%s}\n' "$DESIGN_PROXY" "$([ -n "${DESIGN_VIDEOS:-}" ] && printf ',"DESIGN_VIDEOS":true')" > site/config.json
+else echo '{}' > site/config.json; fi
 touch site/.nojekyll
 echo "site/ ready: $(find site -type f | wc -l) files"

@@ -627,7 +627,134 @@ test('engine: a pattern with known products skips the flagship sites at large an
   const seen = ask => new Promise(res => runHunt(ask, 'strict', webSources.map(s => ({ ...s, enabled: () => true, search: async () => [] })), (ev, d) => { if (ev === 'sources') res(d); }));
   const t = await seen('Ai editing table');
   assert.ok(!t.some(s => s.key === 'flagship'));
-  assert.deepEqual(t.filter(s => s.lazy).map(s => s.key).sort(), ['boards', 'galleries', 'products-more', 'web']);
+  assert.deepEqual(t.filter(s => s.lazy).map(s => s.key).sort(), ['boards', 'galleries', 'kits', 'launch-dive', 'launches', 'motion', 'products-more', 'web']);
   const o = await seen('ios onboarding flow dark');
   assert.ok(o.some(s => s.key === 'flagship' && !s.lazy) && !o.some(s => s.key.startsWith('products')));
+});
+
+test('proxy: launches come from the last month on launch boards; Product Hunt pictures filed under it', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches;
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body); bodies.push(b);
+    if (b.time_range && bodies.length === 1) return new Response('{"detail":"bad"}', { status: 400 });
+    return new Response(JSON.stringify({
+      results: [{ url: 'https://www.producthunt.com/products/rows', title: 'Rows AI: The AI data analyst in your spreadsheet | Product Hunt', content: 'Rows AI fills columns with AI' }],
+      images: [{ url: 'https://ph-files.imgix.net/abc.png?auto=format', description: 'Rows AI fills a spreadsheet column with AI summaries for each row.' }],
+    }));
+  };
+  try {
+    const env = { TAVILY_API_KEY: 'tk', ALLOWED_ORIGINS: 'https://a.github.io' };
+    const r = await worker.fetch(new Request('https://w/web?q=ai+spreadsheet&group=launches', { headers: { origin: 'https://a.github.io' } }), env, { waitUntil() {} });
+    const d = await r.json();
+    assert.equal(bodies[0].time_range, 'month', 'the last month first');
+    assert.ok(bodies[0].include_domains.includes('producthunt.com') && bodies[0].include_domains.includes('peerlist.io'));
+    assert.equal(bodies[1].time_range, undefined, 'refused: the same search, any date');
+    assert.equal(d.items.length, 1);
+    assert.equal(d.items[0].site, 'producthunt.com');
+    assert.equal(d.items[0].page, 'https://www.producthunt.com/products/rows');
+    assert.ok(!('raw_content' in bodies[0]) && !bodies[0].include_raw_content, 'launch boards: search results only');
+    // Kits keep previews served from their CDNs.
+    bodies.length = 0; bodies.push({});
+    globalThis.fetch = async (url, init) => { bodies.push(JSON.parse(init.body)); return new Response(JSON.stringify({
+      results: [{ url: 'https://21st.dev/community/components/x/ai-prompt-box', title: 'AI Prompt Box | 21st.dev', content: 'An AI prompt box with file upload' }],
+      images: [{ url: 'https://cdn.21st.dev/x/preview.png', description: 'An AI prompt box with file upload and model picker.' }, { url: 'https://xyz.supabase.co/storage/ai-prompt-box.png', description: 'AI prompt box with upload' }],
+    })); };
+    const k = await (await worker.fetch(new Request('https://w/web?q=ai+prompt+component&group=kits', { headers: { origin: 'https://a.github.io' } }), env, { waitUntil() {} })).json();
+    assert.ok(bodies[1].include_domains.includes('21st.dev') && !bodies[1].time_range);
+    assert.deepEqual(k.items.map(i => i.site), ['21st.dev', '21st.dev']);
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+});
+
+test('proxy: official demo videos through YouTube, kept a week; no key, no videos', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches;
+  const puts = [], urls = [];
+  globalThis.caches = { default: { match: async () => null, put: async (k, r) => puts.push([k.url, r.headers.get('cache-control')]) } };
+  globalThis.fetch = async url => {
+    urls.push(String(url));
+    if (String(url).includes('/search?')) return new Response(JSON.stringify({ items: [
+      { id: { videoId: 'aaaaaaaaaaa' }, snippet: { title: 'Notion AI Autofill &amp; summaries', description: 'Fill every row', channelTitle: 'Notion', publishedAt: '2025-01-02T00:00:00Z', thumbnails: { high: { url: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg' } } } },
+    ] }));
+    return new Response(JSON.stringify({ items: [{ id: 'aaaaaaaaaaa', statistics: { viewCount: '120000' }, contentDetails: { duration: 'PT1M12S' } }] }));
+  };
+  const ask = (qs, env) => worker.fetch(new Request(`https://w/videos?${qs}`, { headers: { origin: 'https://a.github.io' } }), { ALLOWED_ORIGINS: 'https://a.github.io', ...env }, { waitUntil() {} });
+  try {
+    assert.equal((await ask('q=notion+ai+autofill', { TAVILY_API_KEY: 'tk' })).status, 503);
+    const d = await (await ask('q=Notion+AI+autofill', { YOUTUBE_API_KEY: 'yk' })).json();
+    assert.deepEqual(d.items[0], { id: 'aaaaaaaaaaa', title: 'Notion AI Autofill & summaries', desc: 'Fill every row', channel: 'Notion', published: '2025-01-02T00:00:00Z', poster: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg', duration: 72, views: 120000 });
+    assert.ok(urls[0].includes('videoEmbeddable=true') && urls[0].includes('q=notion%20ai%20autofill') && urls[0].includes('key=yk'));
+    assert.ok(puts.some(([k, cc]) => k.includes('/videos?q=notion') && cc === 'public, max-age=604800'));
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+});
+
+test('product pages: recordings of the feature come as videos', async () => {
+  const { pageImages } = await import('../proxy/pages.js');
+  const md = '# Autofill\nFill every row with AI.\n<video autoplay muted src="https://cdn.n.com/autofill.mp4"></video>\n[Watch the demo](https://cdn.n.com/demo.webm)\n![AI summary](/a.png)';
+  const out = pageImages(md, 'https://www.notion.com/help/autofill');
+  assert.deepEqual(out.map(o => [o.src, !!o.video]), [['https://cdn.n.com/autofill.mp4', true], ['https://cdn.n.com/demo.webm', true], ['https://www.notion.com/a.png', false]]);
+  assert.equal(out[1].alt, 'Watch the demo');
+  const { productItem, shippedFor } = await import('../lib/live/web.js');
+  const it = productItem({ ...out[0], page: 'https://www.notion.com/help/autofill', title: 'Autofill' }, shippedFor(understand('ai table'))[0]);
+  assert.equal(it.media.type, 'video');
+});
+
+test('intent: asks for what is new run the launch boards; freshness is never a required word', async () => {
+  const fresh = q => understand(q).fresh;
+  assert.ok(fresh('new ai spreadsheet launches 2026') && fresh('latest command palette designs') && fresh('ai table launched this week') && fresh('new ai tools'));
+  assert.ok(!fresh('new user onboarding') && !fresh('command palette') && !fresh('week view calendar'));
+  assert.deepEqual(understand('new ai spreadsheet launches 2026').must, []);
+  assert.deepEqual(understand('ai table launched this week').must, []);
+  const { wantsKits, wantsMotion } = await import('../lib/live/web.js');
+  assert.ok(wantsKits(understand('toggle switch')) && wantsKits(understand('ai prompt input')) && !wantsKits(understand('fintech onboarding')));
+  assert.ok(wantsMotion(understand('pull to refresh animation')) && wantsMotion(understand('onboarding gif')) && !wantsMotion(understand('command palette')));
+});
+
+test('launches: the product a launch page is about, then that product up close', async () => {
+  const { launchName, webSources } = await import('../lib/live/web.js');
+  assert.equal(launchName('Rows AI: The AI data analyst in your spreadsheet | Product Hunt'), 'Rows AI');
+  assert.equal(launchName('Tabular – AI tables that fill themselves | Peerlist Launchpad'), 'Tabular');
+  assert.equal(launchName('Best AI Spreadsheets in 2026 | Product Hunt', 'https://www.producthunt.com/categories/spreadsheets'), null);
+  assert.equal(launchName('', 'https://www.producthunt.com/products/sheet-genius'), 'Sheet Genius');
+  assert.equal(launchName('Gridly AI - AI tool for spreadsheets - There\'s An AI For That'), 'Gridly AI');
+  const dive = webSources.find(s => s.key === 'launch-dive');
+  const realFetch = globalThis.fetch, calls = [];
+  const saved = process.env.DESIGN_PROXY;
+  globalThis.fetch = async url => {
+    const u = new URL(url); calls.push([u.searchParams.get('group'), u.searchParams.get('q')]);
+    if (u.searchParams.get('group') === 'launches') return new Response(JSON.stringify({ items: [
+      { src: 'https://ph-files.imgix.net/1.png', desc: 'Rows AI spreadsheet with an AI column that fills every row with summaries.', site: 'producthunt.com', page: 'https://www.producthunt.com/products/rows', title: 'Rows AI: The AI data analyst in your spreadsheet | Product Hunt' },
+      { src: 'https://ph-files.imgix.net/2.png', desc: 'Rows AI table where an AI column categorizes each row of a spreadsheet.', site: 'producthunt.com', page: 'https://www.producthunt.com/products/rows', title: 'Rows AI: The AI data analyst in your spreadsheet | Product Hunt' },
+      { src: 'https://ph-files.imgix.net/3.png', desc: 'A landing page hero with a gradient.', site: 'producthunt.com', page: 'https://www.producthunt.com/products/glow', title: 'Glow - Landing pages | Product Hunt' },
+    ] }));
+    return new Response(JSON.stringify({ items: [{ src: 'https://rows.com/img/ai-column.png', desc: 'An AI column in Rows fills each spreadsheet row with a category.', site: 'rows.com', page: 'https://rows.com/ai', title: 'Rows AI' }] }));
+  };
+  try {
+    process.env.DESIGN_PROXY = 'https://w.dev';
+    const plan = { intent: understand('ai spreadsheet'), strictness: 'strict' };
+    const items = await dive.search(plan);
+    assert.deepEqual(calls.map(c => c[0]), ['launches', 'web'], 'one product fits the ask: one search up close');
+    assert.match(calls[1][1], /^rows ai /i);
+    assert.deepEqual(items.map(i => [i.source, i.origin, i.launch]), [['Rows AI', 'Launch', 'Rows AI']]);
+  } finally { globalThis.fetch = realFetch; if (saved == null) delete process.env.DESIGN_PROXY; else process.env.DESIGN_PROXY = saved; }
+});
+
+test('demo videos: the product\'s own channel is a shipped demo; others are videos with the usual checks', async () => {
+  const { videoItem, ownChannel, demoPicks } = await import('../lib/live/web.js');
+  const intent = understand('Ai editing table');
+  const [pick] = demoPicks(intent);
+  assert.equal(pick.q, 'Notion AI autofill');
+  assert.ok(ownChannel('Notion', 'Notion', 'notion.com') && ownChannel('Linear HQ', 'Linear', 'linear.app') && ownChannel('OpenAI', 'ChatGPT', 'openai.com'));
+  assert.ok(!ownChannel('Thomas Frank', 'Notion', 'notion.com') && !ownChannel('Notion Mastery', 'Notion', 'notion.com'));
+  const v = { id: 'aaaaaaaaaaa', title: 'Introducing AI Autofill', desc: 'Fill every row of a database', channel: 'Notion', published: '2025-01-02T00:00:00Z', poster: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg', duration: 72, views: 120000 };
+  const it = videoItem(v, pick);
+  assert.deepEqual([it.origin, it.sourceKey, it.media.type, it.official], ['Shipped', 'demo', 'embed', true]);
+  const sc = rankScore(it, intent);
+  assert.ok(sc, 'the feature as the product names it names the pattern');
+  assert.ok(withVision(sc, { ui: 0.2, match: 0.1 }), 'an official demo keeps its place whatever its thumbnail shows');
+  const other = rankScore(videoItem({ ...v, id: 'bbbbbbbbbbb', title: 'Notion AI Autofill tutorial for beginners', channel: 'Some Creator' }, pick), intent);
+  assert.equal(other, null, 'tutorials stay out in strict');
+  assert.equal(videoItem({ ...v, duration: 3600 }, pick), null, 'hour-long talks are not references');
 });

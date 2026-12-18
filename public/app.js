@@ -230,6 +230,7 @@ function renderBrief() {
     boosts.length ? h('div', { class: 'grp' }, 'Boosts', boosts.map(w => h('span', { class: 'tag', text: w }))) : null,
     p.platform || p.mods.length ? h('div', { class: 'grp' }, 'Leaning', [p.platform, ...p.mods].filter(Boolean).map(x => h('span', { class: 'tag', text: x }))) : null,
     p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts shipped work from real products; penalises templates and kits', text: 'Flagship bar' })) : null,
+    p.fresh ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Searches Product Hunt, Peerlist, Uneed and BetaList for the last month\'s launches straight away', text: 'Fresh launches' })) : null,
     p.media.length ? h('div', { class: 'grp' }, 'Prefers', p.media.map(m => h('span', { class: 'tag', text: m }))) : null,
     p.not.length ? h('div', { class: 'grp' }, 'Excludes', p.not.map(n => h('span', { class: 'tag not', text: n }))) : null,
   ].filter(Boolean));
@@ -247,8 +248,11 @@ function renderSources() {
   $('#sources').replaceChildren(visionChip() || '', ...S.sources.map(s => {
     const st = S.status[s.key] || {};
     const cls = !s.enabled ? 'off' : s.lazy && !st.state ? 'lazy' : st.state || '';
-    const label = !s.enabled ? (s.needs === 'DESIGN_PROXY' ? 'not set up' : staticLib ? 'needs key' : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : s.lazy ? 'on demand' : '';
-    return h('span', { class: `src ${cls}`, title: st.error || (s.enabled ? (s.lazy && !st.state ? 'Runs when you choose Search wider (each search spends the site\'s free allowance)' : '') : s.needs === 'DESIGN_PROXY' ? 'Design sites need the site\'s search proxy: see README, "Design sites"' : `Set ${s.needs} in .env to enable`) },
+    const label = !s.enabled ? (s.needs === 'DESIGN_PROXY' ? 'not set up' : staticLib ? 'needs key' : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : s.lazy ? 'search now' : '';
+    // A source waiting for this ask runs on its own when its chip is clicked.
+    const now = s.enabled && s.lazy && !st.state && !!S.huntState && !S.busy;
+    return h(now ? 'button' : 'span', { class: `src ${cls}`, type: now ? 'button' : null, onclick: now ? () => wider([s.key]) : null,
+      title: st.error || (s.enabled ? (s.lazy && !st.state ? 'Click to search it now, or choose Search wider for all (each search spends the site\'s free allowance)' : '') : s.needs === 'DESIGN_PROXY' ? 'Design sites need the site\'s search proxy: see README, "Design sites"' : `Set ${s.needs} in .env to enable`) },
       h('i'), s.name,
       st.state === 'ok' ? h('b', { text: `${st.kept}/${st.found}` }) : null,
       st.ms ? `${(st.ms / 1000).toFixed(1)}s` : null,
@@ -300,7 +304,7 @@ function hunt(q) {
       const [lib] = await Promise.all([loadStatic(), CONFIG]);
       if (run !== S.run) return;
       lib.runHunt(q, S.strict, lib.sources, (ev, d) => { if (run === S.run) on[ev](d); }, { timeout: 15000 })
-        .then(d => { if (S.run === run + 1) { S.huntState = d.state; render(); } }) // finish() bumped run
+        .then(d => { if (S.run === run + 1) { S.huntState = d.state; render(); renderSources(); } }) // finish() bumped run
         .catch(() => { if (run === S.run) finish(); });
     }
   });
@@ -309,9 +313,9 @@ function addItems(d) {
   for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); }
   render(); S.vis?.add(d);
 }
-// The sources held back for this ask, run now and merged into what's shown (no repeats).
-async function wider() {
-  const keys = waiting().map(s => s.key), run = S.run;
+// The sources held back for this ask (all of them, or the one whose chip was clicked), run now and merged into what's shown (no repeats).
+async function wider(only) {
+  const keys = waiting().map(s => s.key).filter(k => !Array.isArray(only) || only.includes(k)), run = S.run;
   if (!keys.length || !S.huntState || S.busy || S.widening) return;
   const lib = await loadStatic();
   for (const s of S.sources) if (keys.includes(s.key)) s.lazy = false;

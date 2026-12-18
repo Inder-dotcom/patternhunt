@@ -14,26 +14,33 @@ function cleanAlt(a) {
   return w.split(' ').filter(x => /[a-z]{3,}/i.test(x)).length >= 2 ? w.slice(0, 200) : '';
 }
 
-/** The pictures in a page's markdown, with what the page says around each: its alt text, the heading above, the words before and after. */
+const VIDEO = /\.(mp4|webm|mov)(\?|#|$)/i;
+
+/**
+ * The pictures in a page's markdown, with what the page says around each: its alt text, the heading above, the words
+ * before and after. Recordings of the feature (a <video>, a link to an .mp4) come too, marked video.
+ */
 export function pageImages(md, pageUrl) {
   const out = [], lines = String(md || '').split('\n');
   let heading = '', before = '';
   for (let i = 0; i < lines.length; i++) {
     const h = lines[i].match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
     if (h) { heading = textOf(h[1]).slice(0, 140); before = ''; continue; }
-    const re = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)|<img\b[^>]*?\bsrc=["']([^"']+)["'][^>]*>/gi;
+    // ![alt](src "title") · <img src alt> · <video src> / <source src> · [words](clip.mp4)
+    const re = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)|<img\b[^>]*?\bsrc=["']([^"']+)["'][^>]*>|<(?:video|source)\b[^>]*?\bsrc=["']([^"']+)["'][^>]*>|(?<!!)\[([^\]]*)\]\(\s*<?([^)\s>]+\.(?:mp4|webm|mov)(?:\?[^)\s>]*)?)>?\s*\)/gi;
     let m, found = false;
     while ((m = re.exec(lines[i]))) {
       found = true;
-      const alt = cleanAlt(textOf(m[1] ?? (m[0].match(/\balt=["']([^"']*)["']/i)?.[1] || '')));
+      const alt = cleanAlt(textOf(m[1] ?? m[5] ?? (m[0].match(/\b(?:alt|title|aria-label)=["']([^"']*)["']/i)?.[1] || '')));
       let src;
-      try { src = new URL(m[2] || m[3], pageUrl).href; } catch { continue; }
+      try { src = new URL(m[2] || m[3] || m[4] || m[6], pageUrl).href; } catch { continue; }
       if (!/^https:/.test(src) || /\.svg(\?|#|$)/i.test(src) || NOT_SHOT.test(src) || NOT_SHOT.test(alt)) continue;
+      const video = !!(m[4] || m[6]) || VIDEO.test(src);
       const w = +(src.match(/[?&](?:w|width)=(\d+)/i)?.[1] || 0);
       if (w && w < 320) continue;
       let after = '';
       for (let j = i + 1; j < Math.min(lines.length, i + 4) && !after; j++) if (!/^\s{0,3}#/.test(lines[j])) after = textOf(lines[j]).slice(0, 200);
-      out.push({ src, alt, heading, near: `${before} ${after}`.trim() });
+      out.push({ src, alt, heading, near: `${before} ${after}`.trim(), ...(video ? { video: true } : {}) });
     }
     if (!found) { const t = textOf(lines[i]); if (t.length > 2) before = t.slice(-200); }
   }
