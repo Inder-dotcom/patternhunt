@@ -431,7 +431,7 @@ test('rank: "toggle" and "switch" said as verbs name no component', () => {
   const I = understand('animated toggle switch');
   const pr = title => ({ id: title, title, context: 'a/b', url: `https://github.com/a/b/pull/${title.length}`, media: { type: 'gif', src: `https://x/${title.length}.gif` }, sourceKey: 'github-pr' });
   for (const t of ['Add option to toggle always showing collision shapes', 'fix: toggle full width', 'Add the ability to resize and toggle columns', 'Switch to the new API client']) assert.equal(rankScore(pr(t), I), null, t);
-  for (const t of ['Introduce visibility toggle on the outline panel', 'Add toggle button for texture preview overlay', 'Dark mode switch with a sun and moon', 'Animated toggle switch with spring physics', 'Checkbox, radio, and toggle icons']) assert.ok(rankScore(pr(t), I), t);
+  for (const t of ['Introduce visibility toggle on the outline panel', 'Add toggle button for texture preview overlay', 'Dark mode switch with a sun and moon', 'Animated toggle switch with spring physics', 'Use the editor accent color for checkbox, radio, and toggle icons']) assert.ok(rankScore(pr(t), I), t);
 });
 
 test('are.na boards: a board counts when its name is what it holds; its unnamed saves must look the part', async () => {
