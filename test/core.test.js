@@ -503,3 +503,13 @@ test('proxy: flagship product pages keep images served from their CDNs', async (
     assert.equal(d.items[0].page, 'https://www.airtable.com/platform/ai');
   } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
 });
+
+test('rank: loose table words from scenes and admin columns do not pass as AI in tables', async () => {
+  const { understand } = await import('../lib/intent.js');
+  const intent = understand('Ai editing table');
+  const shot = desc => ({ id: desc, title: desc.split('.')[0], desc, described: true, url: 'https://dribbble.com/shots/2', media: { type: 'image', src: 'https://cdn.dribbble.com/2.png' }, sourceKey: 'platform', native: true });
+  assert.equal(rankScore(shot('A man sits at a wooden table in a plant-filled room, facing a microphone and an AI assistant.'), intent), null);
+  const pr = { id: 'p', title: 'Remove duplicate Created columns on AI Responses admin', url: 'https://github.com/a/b/pull/1', context: 'a/b', media: { type: 'image', src: 'https://user-images.githubusercontent.com/1.png' }, sourceKey: 'github-pr' };
+  assert.equal(rankScore(pr, intent), null);
+  assert.ok(rankScore({ ...pr, title: 'Add AI column that fills every row' }, intent));
+});

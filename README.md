@@ -67,7 +67,7 @@ Mobbin, Dribbble, Behance, Pinterest, Savee and the galleries have no open searc
 - `GET /web?q=&group=` searches one group: `libraries`, `galleries`, `boards`, `shots` or `web`. With `alt=`, a second phrasing runs only when the first finds fewer than two images.
 - It holds the search key as a Worker secret and answers only this site's origins.
 - Each answer is cached at the edge for 12 hours and shared across visitors, so repeat asks are free.
-- A daily budget (`DAILY_SEARCHES`, default 40) stops a burst from draining the month. Cached asks keep working past it.
+- A daily budget (`DAILY_SEARCHES`, default 100, counted per Cloudflare location) stops a burst from draining the month. Cached asks keep working past it.
 - A hunt spends 4 searches: shots, boards, flagship products and libraries (or galleries, for website asks). A group whose results rarely show the pattern spends 1 more on a second phrasing. **Search wider** spends 2 more. That's roughly 150–250 new asks a month on the free plan; repeat asks are free for 12 hours. Are.na, GitHub and Reddit cost nothing.
 - The Brave Search API (`BRAVE_API_KEY`, paid) still serves the older `/design` route.
 

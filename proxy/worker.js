@@ -15,7 +15,7 @@
 //
 // Search runs on Tavily (free: 1,000 searches a month, TAVILY_API_KEY) or Brave (BRAVE_API_KEY).
 // The worker answers only the site's own origins, caches every answer at the edge for 12 hours,
-// and stops paid-for calls past a daily budget (DAILY_SEARCHES, default 40) so the monthly
+// and stops paid-for calls past a daily budget (DAILY_SEARCHES, default 100) so the monthly
 // allowance can't be drained in a day. Cached answers keep working past the budget.
 const GROUPS = {
   boards: ['pinterest.com', 'savee.com', 'savee.it', 'cosmos.so'],
@@ -106,7 +106,7 @@ async function brave(q, site, env) {
 
 /** Spends one search from today's budget, or says the budget is used up. Counted per edge location. */
 async function spend(env, cache) {
-  const cap = env.DAILY_SEARCHES == null ? 40 : +env.DAILY_SEARCHES;
+  const cap = env.DAILY_SEARCHES == null ? 100 : +env.DAILY_SEARCHES;
   if (!cap) return true;
   const key = new Request(`https://cache.patternhunt/budget/${new Date().toISOString().slice(0, 10)}`);
   const hit = await cache.match(key);
