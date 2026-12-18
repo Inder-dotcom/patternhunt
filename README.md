@@ -16,15 +16,19 @@ npm test
 
 Every search is live. Nothing comes from a pre-built library.
 
-1. **Understand the ask** (`lib/intent.js`, local, instant). The ask is mapped onto about 100 UI patterns (`lib/taxonomy.js`), each with the ways people say it ("cmd k menu" means command palette).
-   - Broad words expand to several patterns: "AI" covers chat, agent runs, copilot panels, inline suggestions, prompt boxes, voice and generative UI. "Fintech", "overlays" and "auth" work the same way.
-   - Platform words narrow the search: iOS → Swift, Android → Kotlin, Flutter → Dart.
-   - Style words (dark, glass, premium) and "flagship" are boosts, `-word` excludes, and the remaining words boost results.
-2. **Fetch live, in parallel.** Each source is searched in the user's own words for the pattern:
+1. **Dissect the ask** (`lib/intent.js`, local, instant). The ask is mapped onto about 110 UI patterns (`lib/taxonomy.js`), each with the ways people say it ("cmd k menu" means command palette). It is split into parts:
+   - **Pattern (head):** the exact thing wanted. "AI patterns for AI processing" means the thinking or processing state. "AI patterns for suggestions in chat" means suggested prompts and replies. Neither means AI chat in general, so neither shows generic chat screens. Words that only mean the pattern together are read in any order, with filler in between ("suggestions … in chat", "ai … processing").
+   - **Inside (context):** where it lives. "Empty state in AI chat" wants empty states, from AI chat products.
+   - **About (domain):** a family said around the pattern. "Onboarding for AI products" wants onboarding, about AI. The family's own take wins where it has one: AI + feedback means thumbs up and regenerate, not toasts. AI + loading means the thinking state, not spinners.
+   - **Must include:** the ask's other content words. In "AI patterns for legal research", results must mention legal research. Quality words ("smooth", "clean") and style references ("like Linear") are never required.
+   - AI is split into 21 specific patterns: chat, suggestions, thinking state, inline suggestions, agent runs, copilot panel, prompt input, citations, AI search, tool calls, approvals, response feedback, model picker, context and attachments, suggested edits, errors, history, memory, image generation, voice and generative UI. A bare "AI" still covers all of them.
+   - Platform words narrow the search: iOS → Swift, Android → Kotlin, Flutter → Dart. Style words (dark, glass, premium) and "flagship" are boosts, and `-word` excludes.
+   - The brief under the search bar shows how the ask was read.
+2. **Fetch live, in parallel.** Each source is searched in the user's own words for the pattern, then in the words implementations use for it ("suggested prompts", "follow-up questions"):
    - **GitHub · shipped PRs:** merged pull requests whose title names the pattern. Product teams (Zed, Ghostty, PostHog, Payload, Expensify, Godot…) attach screenshots and screen recordings of the exact UI they shipped.
    - **GitHub · implementations:** repositories that implement the pattern, with the demo GIF, video or screenshot from their README.
    - **Reddit** design and dev subreddits, plus **YouTube** and **Vimeo** when keys are set.
-3. **Rank on the text** (`lib/rank.js`). In Strict mode, every pattern in the ask must be named by the item itself, in its title or its repo or channel, not just mentioned in passing. Everyday words that are also pattern names ("toast", "card", "map") count only next to UI words. Templates, kits, tutorials and game mods are dropped. Ties go to motion, engagement, recency and shipped work.
+3. **Rank on the text** (`lib/rank.js`). In Strict mode, the pattern must be named by the item itself, in its title or its repo or channel, not just mentioned in passing. The context and the required words may appear anywhere. AI-only patterns also need the item to be about AI: a strong word (AI, LLM, Copilot, Claude) or two weaker ones (assistant, model). Everyday words that are also pattern names ("toast", "card", "map") count only next to UI words. Templates, kits, tutorials and game mods are dropped. Ties go to motion, engagement, recency and shipped work.
 4. **Check the pixels** (`public/vision.js`, in the browser). Once results show, a small open vision model (MobileCLIP, 45 MB, downloaded once and cached) looks at each image in a Web Worker:
    - Images that aren't interfaces are hidden: photos, games, code dumps and diagrams.
    - Images that look more like the asked pattern move up.

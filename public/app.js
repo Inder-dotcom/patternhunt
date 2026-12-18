@@ -189,10 +189,19 @@ function renderBrief() {
   const p = S.plan, el = $('#brief');
   if (!p) { el.hidden = true; return; }
   el.hidden = false;
-  const slotTag = sl => h('span', { class: 'tag must', title: `Any of: ${sl.names.join(' · ')}`, text: sl.group ? `${sl.said}: ${sl.names.slice(0, 3).join(' · ')}${sl.names.length > 3 ? ` +${sl.names.length - 3}` : ''}` : sl.names[0] });
+  // The ask, dissected: the exact pattern (head), where it lives (context), what it's about (domain).
+  const heads = p.slots.filter(s => s.role !== 'in'), ctx = p.slots.filter(s => s.role === 'in');
+  const slotTag = sl => h('span', { class: 'tag must', title: sl.desc || `Any of: ${sl.names.join(' · ')}`, text: sl.group ? `${sl.said}: ${sl.names.slice(0, 3).join(' · ')}${sl.names.length > 3 ? ` +${sl.names.length - 3}` : ''}` : sl.names[0] });
+  const desc = heads.length === 1 ? heads[0].desc : null;
+  const domain = p.domain || heads.find(s => s.scoped)?.scoped;
+  const boosts = p.slots.length ? p.rest.filter(w => !(p.must || []).includes(w)) : [];
   el.replaceChildren(...[
-    p.slots.length ? h('div', { class: 'grp' }, 'Pattern', p.slots.map(slotTag)) : p.rest.length ? h('div', { class: 'grp' }, 'Must match', p.rest.map(w => h('span', { class: 'tag must', text: w }))) : null,
-    p.slots.length && p.rest.length ? h('div', { class: 'grp' }, 'Boosts', p.rest.map(w => h('span', { class: 'tag', text: w }))) : null,
+    desc ? h('div', { class: 'grp looking' }, 'Looking for', h('span', { class: 'desc', text: desc })) : null,
+    heads.length ? h('div', { class: 'grp' }, 'Pattern', heads.map(slotTag)) : p.rest.length ? h('div', { class: 'grp' }, 'Must match', (p.must?.length ? p.must : p.rest).map(w => h('span', { class: 'tag must', text: w }))) : null,
+    ctx.length ? h('div', { class: 'grp' }, 'Inside', ctx.map(slotTag)) : null,
+    domain ? h('div', { class: 'grp' }, 'About', h('span', { class: 'tag must', title: `Results must be about ${domain}`, text: domain })) : null,
+    p.slots.length && p.must?.length ? h('div', { class: 'grp' }, 'Must include', p.must.map(w => h('span', { class: 'tag must', title: 'Required in Strict; half of them in Balanced', text: w }))) : null,
+    boosts.length ? h('div', { class: 'grp' }, 'Boosts', boosts.map(w => h('span', { class: 'tag', text: w }))) : null,
     p.platform || p.mods.length ? h('div', { class: 'grp' }, 'Leaning', [p.platform, ...p.mods].filter(Boolean).map(x => h('span', { class: 'tag', text: x }))) : null,
     p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts shipped work from real products; penalises templates and kits', text: 'Flagship bar' })) : null,
     p.media.length ? h('div', { class: 'grp' }, 'Prefers', p.media.map(m => h('span', { class: 'tag', text: m }))) : null,

@@ -35,6 +35,8 @@ code{background:var(--panel2);padding:1px 6px;border-radius:5px;font-size:.92em}
 
 .brief{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:12px;font-size:13px;color:var(--mute)}
 .brief .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.brief .looking{flex-basis:100%}
+.brief .desc{color:var(--ink);font-weight:500}
 .tag{border-radius:6px;padding:2px 8px;font-weight:600;font-size:13px;background:var(--panel2);color:var(--ink)}
 .tag.must{background:var(--acc);color:var(--acc-ink)}
 .tag.not{background:#3a1a14;color:#ffb3a3}

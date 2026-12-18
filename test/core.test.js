@@ -301,3 +301,56 @@ test('design source: designer phrasing, shots labelled by platform', async () =>
     assert.ok(ranked.every(r => r.native && r.sourceKey === 'platform'));
   } finally { globalThis.fetch = realFetch; delete globalThis.__PH_ENV; if (savedEnv == null) delete process.env.DESIGN_PROXY; else process.env.DESIGN_PROXY = savedEnv; }
 });
+
+import { publicIntent } from '../lib/intent.js';
+import { prQueries } from '../lib/live/github.js';
+
+test('intent dissection: the exact pattern, where it lives, what it is about', () => {
+  const ids = q => understand(q).slots.map(s => s.ids.length > 3 ? 'group' : s.ids.join('|'));
+  const proc = understand('ai patterns for ai processing'), sug = understand('ai patterns for suggestions in chat');
+  assert.deepEqual(ids('ai patterns for ai processing'), ['ai-loading']);
+  assert.deepEqual(ids('ai patterns for suggestions in chat'), ['ai-suggestions']);
+  assert.equal(publicIntent(proc).domain, 'AI');
+  assert.ok(sug.phrases.includes('suggested prompts') && !sug.phrases.some(p => /ai chat|thinking/.test(p)));
+  assert.ok(proc.phrases.includes('thinking indicator') && !proc.phrases.some(p => /suggest|ai chat/.test(p)));
+  const es = understand('empty state in ai chat');
+  assert.deepEqual(es.slots.map(s => [s.ids[0], s.role]), [['empty-state', 'head'], ['ai-chat', 'in']]);
+  assert.deepEqual(ids('onboarding for ai products'), ['onboarding']);
+  assert.equal(publicIntent(understand('onboarding for ai products')).domain, 'AI');
+  assert.deepEqual(ids('ai patterns for feedback'), ['ai-feedback'], 'not system toasts');
+  assert.deepEqual(ids('ai patterns while loading'), ['ai-loading'], 'not spinners');
+  assert.deepEqual(ids('ai tool calls'), ['ai-tools']);
+  assert.deepEqual(ids('ai suggestions in chat'), ['ai-suggestions']);
+  assert.deepEqual(ids('suggestions in chat input'), ['ai-suggestions|ai-inline', 'ai-prompt']);
+  assert.deepEqual(ids('flagship ai interaction patterns'), ['group']);
+  assert.equal(understand('suggested replies').phrases[0], 'suggested replies', "the user's own words search first");
+  assert.deepEqual(understand('ai patterns for legal research').must, ['legal', 'research']);
+  assert.deepEqual(understand('command palette like linear').must, [], 'a style reference is not required');
+  assert.deepEqual(understand('smooth onboarding flow').must, [], 'quality words are not required');
+  assert.equal(prQueries(es)[1], '"empty state" chat is:pr is:merged in:title');
+  assert.equal(designQuery(sug), 'ai chat suggested prompts ui');
+});
+
+test('rank: a dissected ask rejects generic AI chat, loose words and off-domain hits', () => {
+  const mk = o => ({ id: Math.random() + '', url: 'https://github.com/x/y/pull/1', media: { type: 'video', src: 'https://github.com/user-attachments/assets/00000000-0000-0000-0000-000000000000' }, sourceKey: 'github-pr', ...o });
+  const sug = understand('ai patterns for suggestions in chat');
+  assert.equal(rankScore(mk({ title: 'Redesign the AI chat interface', context: 'acme/assistant' }), sug), null, 'generic AI chat is not suggestions');
+  assert.ok(rankScore(mk({ title: 'Show suggested prompts in the chat', context: 'acme/assistant', desc: 'LLM' }), sug));
+  assert.ok(rankScore(mk({ title: 'Show suggestions in chat', context: 'lobehub/lobe-chat', desc: 'assistant model' }), sug), 'stems together in the title');
+  assert.equal(rankScore(mk({ title: 'Add quick replies to support inbox', context: 'acme/helpdesk', desc: 'customer messages' }), sug), null, 'not about AI');
+  const proc = understand('ai patterns for ai processing');
+  assert.ok(rankScore(mk({ title: 'Refine the thinking block display design', context: 'zed-industries/zed', desc: 'agent ui for claude' }), proc));
+  assert.equal(rankScore(mk({ title: 'Stop agent runs when the org has not approved AI processing', context: 'PostHog/posthog' }), proc), null, "the ask's loose words don't match results");
+  assert.equal(rankScore(mk({ title: 'Redesign the AI chat interface', context: 'acme/assistant' }), proc), null);
+  const es = understand('empty state in ai chat');
+  assert.ok(rankScore(mk({ title: 'New chat empty state', context: 'twentyhq/twenty', desc: 'AI agent chat' }), es));
+  assert.equal(rankScore(mk({ title: 'New chat empty state', context: 'acme/messenger', desc: 'channels and direct messages' }), es), null, 'chat, but not AI');
+  assert.equal(rankScore(mk({ title: 'Chat redesign', context: 'acme/ai', desc: 'adds an empty state' }), es), null, 'head only in the description');
+  const ob = understand('onboarding for ai products');
+  assert.equal(rankScore(mk({ title: 'Fix onboarding task completion', context: 'a/b' }), ob), null, 'one weak domain word is not enough');
+  assert.ok(rankScore(mk({ title: 'Improve AI assistant onboarding', context: 'a/b' }), ob));
+  const legal = understand('ai patterns for legal research');
+  assert.equal(rankScore(mk({ title: 'AI chat for sales teams', context: 'a/b' }), legal), null);
+  assert.ok(rankScore(mk({ title: 'AI chat for legal research', context: 'a/b' }), legal));
+  assert.ok(rankScore(mk({ title: 'AI chat for legal teams', context: 'a/b' }), legal, 'balanced'), 'balanced needs half');
+});
