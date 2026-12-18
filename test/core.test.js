@@ -553,6 +553,9 @@ test('page pictures: relative addresses resolved; vector art, small and non-scre
   assert.deepEqual(got.map(g => g.src), ['https://a.com/help/ai/img/rows.webp', 'https://a.com/time-tracking.gif']);
   assert.equal(got[0].heading, 'Generating summaries');
   assert.equal(got[1].alt, 'Time tracking board');
+  // Addresses and file names as alt text say nothing.
+  const alts = pageImages('![https://s.io/x/a.png](https://s.io/x/a.png)\n![Group 2224 (1).png](https://c.io/g.png)\n![Notion spelling and grammar 3.gif](https://c.io/n.gif)', 'https://c.io/');
+  assert.deepEqual(alts.map(a => a.alt), ['', '', 'Notion spelling and grammar']);
 });
 
 test('images: the largest size each CDN serves', async () => {
@@ -610,6 +613,8 @@ test('shipped products: the pattern\'s own products, on their own pages; picture
     assert.equal(withVision(agents, { ui: 0.95, match: 0.1 }), null, 'does not look like the pattern');
     assert.ok(withVision(agents, { ui: 0.95, match: 0.9 }));
     assert.equal(withVision(field, { ui: 0.66, match: 0.9 }), null, 'a product page\'s title card is not a screen');
+    assert.equal(withVision(field, { ui: 0.98, match: -1.4 }), null, 'a blog header on the feature\'s page looks nothing like it');
+    assert.ok(withVision(field, { ui: 0.98, match: -0.6 }));
     // Not an AI page at all: out, whatever it looks like.
     assert.equal(rankScore(productItem({ src: 'https://x/y.png', alt: 'Pricing', title: 'Plans and pricing', page: 'https://www.airtable.com/pricing' }, picks[1]), intent), null);
   } finally { globalThis.fetch = realFetch; delete globalThis.__PH_ENV; if (savedEnv == null) delete process.env.DESIGN_PROXY; else process.env.DESIGN_PROXY = savedEnv; }
