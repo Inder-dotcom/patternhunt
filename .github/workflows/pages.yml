@@ -55,14 +55,19 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           ORIGINS="https://${OWNER,,}.github.io,http://localhost:4173"
-          # Workers AI reads new asks (free tier). If this token can't deploy that binding, deploy without it:
-          # asks are then read by the parser alone.
-          if ! npx --yes wrangler@4 deploy --var "ALLOWED_ORIGINS:$ORIGINS" > deploy.log 2>&1; then
+          # Workers AI reads new asks, and a SQLite Durable Object holds the index and feedback (both free tier).
+          # If this token can't deploy one of them, deploy without it: asks are then read by the parser alone,
+          # and the site runs without the index (it just searches live).
+          deploy() { npx --yes wrangler@4 deploy -c "$1" --var "ALLOWED_ORIGINS:$ORIGINS" > deploy.log 2>&1; }
+          grep -v -e '^\[ai\]' -e '^binding = "AI"' wrangler.toml > wrangler.noai.toml
+          sed '/^# The index and feedback store/,$d' wrangler.toml > wrangler.noindex.toml
+          grep -v -e '^\[ai\]' -e '^binding = "AI"' wrangler.noindex.toml > wrangler.plain.toml
+          for c in wrangler.toml wrangler.noai.toml wrangler.noindex.toml wrangler.plain.toml; do
+            if deploy "$c"; then echo "Deployed with $c"; break; fi
             cat deploy.log
-            echo "::warning::Deploying with Workers AI failed; deploying without it"
-            grep -v -e '^\[ai\]' -e '^binding = "AI"' wrangler.toml > wrangler.plain.toml
-            npx --yes wrangler@4 deploy -c wrangler.plain.toml --var "ALLOWED_ORIGINS:$ORIGINS" > deploy.log 2>&1 || { cat deploy.log; exit 1; }
-          fi
+            [ "$c" = wrangler.plain.toml ] && exit 1
+            echo "::warning::Deploying with $c failed; trying with less"
+          done
           cat deploy.log
           if [ -n "$TAVILY_API_KEY" ]; then printf '%s' "$TAVILY_API_KEY" | npx --yes wrangler@4 secret put TAVILY_API_KEY; fi
           if [ -n "$BRAVE_API_KEY" ]; then printf '%s' "$BRAVE_API_KEY" | npx --yes wrangler@4 secret put BRAVE_API_KEY; fi

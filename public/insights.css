@@ -1,0 +1,42 @@
+/* The insights page: one hue (the accent) for every mark, text in the page's inks, hairline grids. */
+.ins-h{font-size:28px;letter-spacing:-.02em;margin:6px 0 4px}
+.ins-sub{color:var(--mute);margin:0 0 6px;max-width:760px}
+.ins{padding-top:22px;padding-bottom:60px;display:grid;gap:18px}
+.ins-note{color:var(--mute)}
+.top-row{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:18px;align-items:stretch}
+.hero{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.hero b{font-size:56px;font-weight:650;letter-spacing:-.03em;line-height:1.05}
+.hero small,.kpi small{color:var(--mute);font-size:12.5px}
+.sl{color:var(--mute);font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.kpi b{font-size:26px;font-weight:650;letter-spacing:-.02em}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px}
+.icard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;min-width:0}
+.icard h2{font-size:16px;margin:0 0 2px;letter-spacing:-.01em}
+.isub{color:var(--mute);font-size:13px;margin:0 0 10px}
+.chart{width:100%;height:auto;display:block;overflow:visible}
+.chart .grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
+.chart .axis{fill:var(--mute);font-size:11px;font-variant-numeric:tabular-nums}
+.chart .label{fill:var(--ink);font-size:12.5px}
+.chart .val{fill:var(--ink);font-size:11.5px;font-weight:600}
+.chart .mark{fill:var(--acc);transition:fill .1s}
+.chart .mark.on{fill:#f4ffb0}
+.chart .hit{fill:transparent;cursor:default;outline:none}
+.chart .hit:focus-visible{stroke:var(--ink);stroke-width:1}
+.tip{position:fixed;z-index:50;pointer-events:none;background:#000;border:1px solid var(--line);border-radius:8px;padding:6px 10px;display:flex;flex-direction:column;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.tip[hidden]{display:none}
+.tip b{font-size:14px}
+.tip span{color:var(--mute)}
+.tview{margin-top:8px}
+.tview summary{color:var(--mute);font-size:12.5px;cursor:pointer}
+.icard table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
+.icard th{text-align:left;color:var(--mute);font-weight:500;font-size:12px;border-bottom:1px solid var(--line);padding:6px 8px 6px 0}
+.icard td{padding:6px 8px 6px 0;border-bottom:1px solid var(--panel2)}
+.icard td.n,.icard th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.icard td a{text-decoration:none}
+.icard td a:hover{text-decoration:underline}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.pcell{display:flex;flex-direction:column;gap:4px;text-decoration:none;color:var(--mute);font-size:12px}
+.pcell img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--panel2)}
+@media (max-width:720px){.top-row{grid-template-columns:1fr}.two{grid-template-columns:1fr}.hero b{font-size:48px}}

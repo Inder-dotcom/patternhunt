@@ -41,6 +41,13 @@ const loadStatic = () => (staticLib ||= import('./lib/static.js'));
 let visionLib = null, rankLib = null;
 const loadVision = () => (visionLib ||= import('./vision.js'));
 const loadRank = () => (rankLib ||= import('./lib/rank.js'));
+// The feedback loop (feedback.js): what designers do with results, and the results their check verified,
+// sent anonymously to the site's index. Loaded off the critical path; nothing waits for it.
+let fbLib = null, FB = null;
+const loadFb = () => (fbLib ||= import('./feedback.js').then(m => (FB = m)));
+const fb = f => { loadFb().then(f).catch(() => {}); };
+/** One thing a designer did with a result (or with the page): counted for everyone's ranking. */
+const sig = (t, it, extra = {}) => fb(m => m.track({ t, ...(it ? { key: m.keyOf(it), src: it.sourceKey } : {}), ...extra }));
 
 const S = {
   items: [], byId: new Map(), run: 0, plan: null, sources: [], status: {}, busy: false, es: null, startedAt: 0, doneInfo: null,
@@ -51,7 +58,9 @@ const S = {
   // its error if it can't start in this browser (then nothing waits, and the visitor is told).
   visOn: false, visSlow: false, visErr: null,
   strict: 'strict',
-  f: { media: 'all', sources: new Set(), origins: new Set(), text: '', min: 0, sort: 'score' },
+  f: { media: 'all', sources: new Set(), origins: new Set(), text: '', min: 0, sort: 'score', theme: null, color: null, format: null, motion: false },
+  // Image search: the visitor's picture (its vector, a thumbnail) that results are ranked by likeness to.
+  probe: null,
   size: 'm',
 };
 // ?debug exposes the hunt's state to the console (each result's text score, vision check, why hidden).
@@ -130,14 +139,17 @@ function cardEl(it) {
     mediaEl(it),
     t !== 'image' ? h('span', { class: `badge ${t === 'gif' ? 'g' : 'v'}`, text: MEDIA_LBL[t] }) : null,
     h('div', { class: 'acts' }, like, pin),
+    it.saved ? savedBadge() : null,
     h('div', { class: 'info' },
       h('h3', { text: it.title || '(untitled)' }),
       h('div', { class: 'meta' },
         h('span', { class: 'from', text: [it.source, it.origin].filter(Boolean).join(' · ') }),
         h('span', { class: 'score', title: 'Match to your brief', text: it.score }))));
   ro.observe(card);
+  fb(m => m.watch(card, it));
   return card;
 }
+const savedBadge = () => h('span', { class: 'badge saved', title: 'Designers pinned this most for this pattern', text: 'Saved most' });
 const year = d => { const t = Date.parse(d || ''); return Number.isNaN(t) ? '' : new Date(t).getFullYear(); };
 
 /* ---------- filtering + render ---------- */
@@ -164,10 +176,13 @@ function visible() {
     && (!f.sources.size || f.sources.has(it.source))
     && (!f.origins.size || f.origins.has(it.origin))
     && it.score >= f.min
+    && (!f.theme || it.pix?.theme === f.theme) && (!f.color || it.pix?.color === f.color)
+    && (!f.format || it.pix?.format === f.format) && (!f.motion || mediaKind(it) !== 'image')
     && (!q || `${it.title} ${it.author} ${it.source} ${it.desc}`.toLowerCase().includes(q)));
   const by = {
     score: (a, b) => b.score - a.score,
-    new: (a, b) => (Date.parse(b.date || 0) || 0) - (Date.parse(a.date || 0) || 0) || b.score - a.score,
+    // (Newest: its date where the source gives one, else when the index first saw it.)
+    new: (a, b) => (Date.parse(b.date || 0) || b.firstSeen || 0) - (Date.parse(a.date || 0) || a.firstSeen || 0) || b.score - a.score,
     pop: (a, b) => (b.pop || 0) - (a.pop || 0) || b.score - a.score,
   };
   if (S.like) {
@@ -176,6 +191,11 @@ function visible() {
     const sim = it => (it.id === S.like.id ? 2 : sims.get(it.id) ?? -1);
     return r.sort((a, b) => sim(b) - sim(a) || b.score - a.score);
   }
+  if (S.probe?.vec && S.vis) {
+    // Image search: by how much each result looks like the visitor's picture (unchecked ones last).
+    const sims = S.vis.likeness(S.probe.vec);
+    return r.sort((a, b) => (sims.get(b.id) ?? -1) - (sims.get(a.id) ?? -1) || b.score - a.score);
+  }
   return r.sort(by[f.sort] || by.score);
 }
 
@@ -183,7 +203,7 @@ function visible() {
 // unless the design sources came up short. ("More like this" is one list, by likeness.)
 function laidOut() {
   const v = visible();
-  if (S.like) return { design: v, build: [] };
+  if (S.like || S.probe?.vec) return { design: v, build: [] };
   return arrange(v, { ranked: S.f.sort === 'score' });
 }
 const shownList = () => { const { design, build } = laidOut(); return S.buildOpen ? [...design, ...build] : design; };
@@ -236,7 +256,7 @@ function renderStat(n) {
   const checking = S.items.filter(i => !i.broken && !i.rejected && !i.held && waits(i)).length;
   $('#stat').replaceChildren(
     h('span', {}, h('b', { text: n }), ` shown of ${shown.length} on-brief · ${vids} video · ${gifs} GIF · ${shown.length - vids - gifs} image${copies ? ` · ${copies} copies merged` : ''}${checking ? ` · ${checking} being checked` : ''}`),
-    S.like ? likePill() : '',
+    S.like ? likePill() : S.probe ? probePill() : '',
     h('span', { text: S.busy ? `Searching… ${((Date.now() - S.startedAt) / 1000).toFixed(1)}s` : S.widening ? 'Searching wider…' : d ? `${d.total} scanned, ${d.kept} kept in ${(d.ms / 1000).toFixed(1)}s${d.cached ? ' (cached)' : ''}` : '' }),
   );
 }
@@ -245,6 +265,10 @@ function likePill() {
   const src = it && (it.media.type === 'image' || it.media.type === 'gif' ? it.media.src : it.media.poster);
   return h('span', { class: 'likepill' }, src ? h('img', { src, alt: '', referrerpolicy: 'no-referrer' }) : null, 'Looks like this',
     h('button', { type: 'button', title: 'Back to best match', 'aria-label': 'Clear', text: '×', onclick: () => { S.like = null; render(); } }));
+}
+function probePill() {
+  return h('span', { class: 'likepill' }, S.probe.thumb ? h('img', { src: S.probe.thumb, alt: '', referrerpolicy: 'no-referrer' }) : null, 'Ranked by likeness to your image',
+    h('button', { type: 'button', title: 'Back to best match', 'aria-label': 'Clear', text: '×', onclick: () => { S.probe = null; render(); } }));
 }
 // Sources that spend a metered allowance wait for the visitor to ask for them.
 const waiting = () => S.sources.filter(s => s.lazy && s.enabled);
@@ -271,7 +295,7 @@ function renderFilters() {
   const live = S.items.filter(i => !i.broken);
   const cnt = k => k === 'all' ? live.length : live.filter(i => mediaKind(i) === k).length;
   $('#fMedia').replaceChildren(...['all', 'video', 'gif', 'image'].map(k =>
-    h('button', { type: 'button', 'aria-pressed': String(S.f.media === k), onclick: () => { S.f.media = k; render(); } }, k === 'all' ? 'All' : k === 'gif' ? 'GIF' : k[0].toUpperCase() + k.slice(1), h('small', { text: cnt(k) }))));
+    h('button', { type: 'button', 'aria-pressed': String(S.f.media === k), onclick: () => { S.f.media = k; sig('filter', null, { name: `media:${k}` }); render(); } }, k === 'all' ? 'All' : k === 'gif' ? 'GIF' : k[0].toUpperCase() + k.slice(1), h('small', { text: cnt(k) }))));
   const oc = {};
   for (const i of live) if (i.origin) oc[i.origin] = (oc[i.origin] || 0) + 1;
   $('#fOrigin').replaceChildren(...Object.entries(oc).sort((a, b) => b[1] - a[1]).map(([o, c]) =>
@@ -280,6 +304,23 @@ function renderFilters() {
   for (const i of live) srcCount[i.source] = (srcCount[i.source] || 0) + 1;
   $('#fSource').replaceChildren(...Object.entries(srcCount).sort((a, b) => b[1] - a[1]).map(([s, c]) =>
     h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.f.sources.has(s)), onclick: () => { S.f.sources.has(s) ? S.f.sources.delete(s) : S.f.sources.add(s); render(); } }, s, h('small', { text: c }))));
+  renderLook(live);
+}
+// Filters read off the pictures themselves (each one's pixels, as the vision check sees them): dark or
+// light, its accent colour, phone or desktop, moving. Chips show once enough results carry the tag.
+const SWATCH = { red: '#e5484d', orange: '#f76b15', yellow: '#ffc53d', green: '#30a46c', teal: '#12a594', blue: '#0090ff', purple: '#8e4ec6', pink: '#d6409f', mono: 'linear-gradient(135deg,#fff 0 50%,#111 50%)' };
+function renderLook(live) {
+  const n = (k, v) => live.filter(i => !i.rejected && !i.dupOf && i.pix?.[k] === v).length;
+  const toggle = (k, v) => { S.f[k] = S.f[k] === v ? null : v; sig('filter', null, { name: `${k}:${v}` }); render(); };
+  const chip = (k, v, label) => { const c = n(k, v); return c >= 2 || S.f[k] === v ? h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.f[k] === v), onclick: () => toggle(k, v) }, label, h('small', { text: c })) : null; };
+  const colours = Object.keys(SWATCH).map(v => ({ v, c: n('color', v) })).filter(x => x.c >= 2 || S.f.color === x.v).sort((a, b) => b.c - a.c).slice(0, 7);
+  const moving = live.filter(i => !i.rejected && !i.dupOf && mediaKind(i) !== 'image').length;
+  patch($('#fLook'), [
+    chip('theme', 'dark', 'Dark'), chip('theme', 'light', 'Light'),
+    chip('format', 'mobile', 'Mobile'), chip('format', 'desktop', 'Desktop'),
+    moving >= 2 || S.f.motion ? h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.f.motion), onclick: () => { S.f.motion = !S.f.motion; sig('filter', null, { name: 'motion' }); render(); } }, 'Moving', h('small', { text: moving })) : null,
+    ...colours.map(({ v, c }) => h('button', { class: 'swatch', type: 'button', title: `${v === 'mono' ? 'Black and white' : v[0].toUpperCase() + v.slice(1)} accent · ${c}`, 'aria-label': `${v} accent`, 'aria-pressed': String(S.f.color === v), style: `--sw:${SWATCH[v]}`, onclick: () => toggle('color', v) })),
+  ]);
 }
 
 function renderBrief() {
@@ -299,7 +340,7 @@ function renderBrief() {
   const boosts = p.slots.length ? p.rest.filter(w => !(p.must || []).includes(w)) : [];
   // One click to the next, sharper search: the pattern's neighbours, the same on mobile, desktop or dark.
   const R = p.refine || [], near = R.filter(r => r.kind === 'near'), variants = R.filter(r => r.kind === 'variant');
-  const go = r => h('button', { class: 'tag pick', type: 'button', title: `Search “${r.q}”`, onclick: () => hunt(r.q), text: r.text });
+  const go = r => h('button', { class: 'tag pick', type: 'button', title: `Search “${r.q}”`, onclick: () => { sig('refine', null, { kind: r.kind, text: r.text }); hunt(r.q); }, text: r.text });
   // The products known for the pattern: a click narrows what's found to that product's own work, at once.
   const brand = n => {
     const k = S.f.text.toLowerCase() === n.toLowerCase(), c = brandCount(n);
@@ -307,7 +348,13 @@ function renderBrief() {
       title: c ? `Show only the ${c} result${c === 1 ? '' : 's'} from or about ${n}${k ? ' (click again for all)' : ''}` : `Nothing from ${n} yet: search it`,
       onclick: () => byBrand(n, c, R.find(r => r.kind === 'product' && r.text === n)), text: c ? `${n} ${c}` : n });
   };
+  const dym = p.didYouMean;
   el.replaceChildren(...[
+    S.boardView ? h('div', { class: 'grp looking' }, 'Shared board', h('span', { class: 'desc', text: `${S.boardView.title} · ${S.items.length} saved` }),
+      h('button', { class: 'tag pick', type: 'button', onclick: saveAll, text: 'Save all to my board' })) : null,
+    S.probe?.alts?.length > 1 ? h('div', { class: 'grp' }, 'Your picture looks like', S.probe.alts.map(a => h('button', { class: `tag pick${a.q === S.q ? ' on' : ''}`, type: 'button',
+      title: a.q === S.q ? 'Searching this now' : `Search “${a.q}” instead, ranked by likeness to your picture`, onclick: () => a.q !== S.q && hunt(a.q, { probe: S.probe }), text: a.name }))) : null,
+    dym ? h('div', { class: 'grp dym' }, 'Did you mean', h('button', { class: 'tag pick', type: 'button', onclick: () => { sig('refine', null, { kind: 'didyoumean', text: dym }); hunt(dym); }, text: dym })) : null,
     desc ? h('div', { class: 'grp looking' }, 'Looking for', h('span', { class: 'desc', text: desc })) : null,
     heads.length ? h('div', { class: 'grp' }, 'Pattern', heads.map(slotTag)) : p.rest.length ? h('div', { class: 'grp' }, 'Must match', (p.must?.length ? p.must : p.rest).map(w => h('span', { class: 'tag must', text: w }))) : null,
     ctx.length ? h('div', { class: 'grp' }, 'Inside', ctx.map(slotTag)) : null,
@@ -328,6 +375,7 @@ function renderBrief() {
 // Results from or about a product: its own pages' pictures (their source is the product) or captions naming it.
 const brandCount = n => { const q = n.toLowerCase(); return S.items.filter(it => !it.broken && !it.rejected && !it.dupOf && !waits(it) && `${it.title} ${it.author} ${it.source} ${it.desc}`.toLowerCase().includes(q)).length; };
 function byBrand(n, count, r) {
+  sig('refine', null, { kind: 'product', text: n });
   if (!count && r) return hunt(r.q);
   S.f.text = S.f.text.toLowerCase() === n.toLowerCase() ? '' : n;
   $('#fText').value = S.f.text;
@@ -373,14 +421,19 @@ function setBusy(b) {
   g.classList.toggle('busy', b);
 }
 let tick;
-function hunt(q) {
+/** A hunt. probe: an image search's picture ({ vec, thumb }), to rank what's found by likeness to it. */
+function hunt(q, { probe = null } = {}) {
   q = (q ?? $('#q').value).trim();
   if (!q) { $('#q').focus(); return; }
   if (S.es) S.es.close();
+  closeSuggest();
   $('#q').value = q;
   const url = new URL(location.href);
+  for (const k of ['board', 'save', 'like', 'from', 'title']) url.searchParams.delete(k);
   url.searchParams.set('q', q); url.searchParams.set('s', S.strict);
   history.replaceState(null, '', url);
+  S.boardView = null; S.probe = probe; S.tracked = false; S.askKeys = null;
+  fb(m => m.newHunt());
   for (const it of S.items) it.el?.remove();
   S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null; S.reading = false;
   S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.widerNote = ''; S.like = null; S.showBuild = null;
@@ -389,14 +442,20 @@ function hunt(q) {
   S.visOn = canSee && !S.visErr;
   const strictness = S.strict;
   S.f.sources.clear(); S.f.origins.clear(); S.f.text = ''; $('#fText').value = '';
+  S.f.theme = S.f.color = S.f.format = null; S.f.motion = false;
   S.startedAt = Date.now();
   setBusy(true); render();
   clearInterval(tick); tick = setInterval(() => renderStat(S.shownN), 200);
   const on = {
     reading: () => { S.reading = true; renderBrief(); },
-    plan: d => { S.plan = d; S.reading = false; renderBrief(); startVision(d, strictness, run); },
+    plan: d => {
+      S.plan = d; S.reading = false; renderBrief(); startVision(d, strictness, run);
+      // Results this hunt verifies are filed under the ask's patterns (not in Explore, which is loose).
+      fb(m => { if (run === S.run || S.run === run + 1) { S.askKeys = m.askKeys(d); m.setAsk(strictness === 'explore' ? [] : S.askKeys); } });
+    },
     sources: d => { S.sources = d; renderSources(); },
-    status: d => { S.status[d.key] = d; renderSources(); },
+    // (The index's answer brings what designers did with each result: everything found is re-ranked by it.)
+    status: d => { S.status[d.key] = d; renderSources(); if (d.key === 'index' && d.state === 'ok') { learn(S.items); render(); } },
     items: addItems,
     done: d => { S.doneInfo = d; finish(); },
   };
@@ -412,6 +471,7 @@ function hunt(q) {
     } else {
       const [lib] = await Promise.all([loadStatic(), CONFIG]);
       if (run !== S.run) return;
+      S.lib = lib;
       lib.runHunt(q, S.strict, lib.sources, (ev, d) => { if (run === S.run) on[ev](d); }, { timeout: 15000 })
         .then(d => { if (S.run === run + 1) { S.huntState = d.state; render(); renderSources(); } }) // finish() bumped run
         .catch(() => { if (run === S.run) finish(); });
@@ -420,7 +480,24 @@ function hunt(q) {
 }
 function addItems(d) {
   for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); }
+  learn(d);
   render(); S.vis?.add(d);
+}
+/**
+ * What designers did with each result moves it (feed.js adds it.learned to its rank): its pins, copies,
+ * opens and clicks to the source against its views (0 to +10), its source's pin rate (−4 to +4), and the
+ * three results pinned most for this pattern (+12, marked "Saved most").
+ */
+function learn(list) {
+  if (!FB) { if (list.length) loadFb().then(() => { learn(list); render(); }).catch(() => {}); return; }
+  const info = S.lib?.indexInfo?.();
+  const fresh = info && info.at >= S.startedAt, top = new Set(fresh ? info.top : []);
+  for (const it of list) {
+    const key = FB.keyOf(it), st = it.stats || (fresh ? info.stats.get(key) : null);
+    it.saved = top.has(key);
+    it.learned = (st ? FB.boostOf(st) : 0) + (info?.weights?.[it.sourceKey] || 0) + (it.saved ? 12 : 0);
+    if (it.saved && it.el && !it.el.querySelector('.badge.saved')) it.el.append(savedBadge());
+  }
 }
 // The sources held back for this ask (all of them, or the one whose chip was clicked), run now and merged into what's shown (no repeats).
 async function wider(only) {
@@ -468,13 +545,16 @@ async function startVision(intent, strictness, run) {
     let rejected = 0;
     for (const [id, v] of results) {
       const it = S.byId.get(id);
-      if (!it) continue;
+      if (!it || it.reported) continue;
       if (v.failed) { it.visionLost = true; continue; } // shown unchecked (the chip says how many)
       it.look = v; // (what the check saw, kept for ?debug)
       it.dupOf = v.dupOf || null; // the same picture, already shown from a better-ranked result
+      if (v.px && FB) it.pix = { ...(it.pix || {}), ...FB.tagsOf(v.px, it.media) };
       const r = withVision({ ...it, score: it.base ?? it.score }, v, strictness);
       it.rejected = !r; if (!r) { rejected++; continue; }
       it.score = r.score; it.vision = v;
+      // Verified here: filed in the index for the next designer who asks (the same picture once, the best copy).
+      if (!v.dupOf && FB) FB.verified(it, { vec: S.vis?.vecOf(id), px: v.px, ui: v.ui, match: v.match });
       const b = it.el?.querySelector('.score');
       if (b) { b.textContent = it.score; b.title = `Match to your brief · text ${it.base}${v.match != null ? ` · looks ${v.match >= 0 ? '+' : ''}${v.match.toFixed(1)}σ like the pattern` : ''} · UI ${Math.round(v.ui * 100)}%`; b.classList.add('seen'); }
     }
@@ -484,6 +564,11 @@ async function startVision(intent, strictness, run) {
   S.vis.add(S.items);
 }
 function finish() {
+  if (!S.tracked && S.q && !S.boardView) {
+    S.tracked = true;
+    const n = S.items.filter(i => !i.broken && !i.rejected && !i.dupOf).length, heads = (S.plan?.slots || []).filter(x => x.role !== 'in').length;
+    sig('hunt', null, { ask: S.q, keys: S.askKeys || [], n, free: !heads, image: !!S.probe });
+  }
   S.run++;
   S.es?.close(); S.es = null;
   clearInterval(tick);
@@ -493,6 +578,7 @@ function finish() {
 /* ---------- lightbox ---------- */
 let lbItem = null;
 function openLb(it) {
+  if (lbItem !== it) sig('open', it);
   lbItem = it;
   const m = it.media, box = $('#lbMedia');
   let node;
@@ -510,6 +596,8 @@ function openLb(it) {
   const cp = $('#lbCopy');
   cp.hidden = !canCopy || !(m.type === 'image' || m.type === 'gif');
   cp.textContent = 'Copy image'; cp.disabled = false;
+  const rp = $('#lbReport');
+  rp.hidden = !!S.boardView; rp.disabled = !!it.reported; rp.textContent = it.reported ? 'Reported' : 'Not a match';
   updateLbPin();
   $('#lb').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -522,6 +610,18 @@ $('#lbPrev').onclick = () => stepLb(-1);
 $('#lbNext').onclick = () => stepLb(1);
 $('#lbPin').onclick = () => lbItem && togglePin(lbItem);
 $('#lbSimilar').onclick = () => lbItem && moreLike(lbItem);
+$('#lbOpen').addEventListener('click', () => lbItem && sig('source', lbItem));
+// "Not a match": hidden here at once; two designers' reports take it out of the index for everyone.
+function report(it) {
+  if (!it || it.reported || S.boardView) return;
+  it.reported = true;
+  sig('report', it);
+  const next = (() => { const v = shownList(), i = v.indexOf(it); return v[i + 1] || v[i - 1] || null; })();
+  it.rejected = true; it.el?.remove();
+  render();
+  if (next) openLb(next); else closeLb();
+}
+$('#lbReport').onclick = () => report(lbItem);
 // Copy image: the picture as a PNG on the clipboard, to paste straight into Figma, FigJam, Keynote or a doc.
 // (Through wsrv.nl, the same open image proxy the vision check uses: any host, with CORS, GIFs as their first
 // frame, at up to 2400px. The clipboard takes PNG only.)
@@ -537,6 +637,7 @@ async function copyImage(it) {
       .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(x => new Blob([x], { type: 'image/png' }));
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
     b.textContent = 'Copied: paste it anywhere';
+    sig('copy', it);
   } catch { b.textContent = "Couldn't copy: try Open source"; }
   setTimeout(() => { if (lbItem === it) { b.textContent = 'Copy image'; b.disabled = false; } }, 2200);
 }
@@ -544,6 +645,7 @@ $('#lbCopy').onclick = () => copyImage(lbItem);
 // "More like this": by look, among this hunt's results (the vision model's image vectors). Before
 // an image has been checked, or without vision, it hunts again with what the result is known for.
 function moreLike(it) {
+  sig('more', it);
   if (S.vis?.has(it.id)) {
     S.like = { id: it.id };
     if (!$('#lb').hidden) closeLb();
@@ -565,12 +667,17 @@ addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'p') lbItem && togglePin(lbItem);
   if (e.key.toLowerCase() === 'm') lbItem && moreLike(lbItem);
   if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !getSelection()?.toString()) copyImage(lbItem);
+  if (e.key.toLowerCase() === 'x') report(lbItem);
 });
 
 /* ---------- board ---------- */
 function togglePin(it) {
-  if (pins[it.id]) delete pins[it.id];
-  else pins[it.id] = { id: it.id, title: it.title, url: it.url, source: it.source, author: it.author, media: it.media, score: it.score, query: S.plan?.ask || '', pinnedAt: new Date().toISOString() };
+  // (A pin is the strongest signal there is: where it sat in the feed says how deep designers look.)
+  if (pins[it.id]) { delete pins[it.id]; sig('unpin', it); }
+  else {
+    pins[it.id] = { id: it.id, title: it.title, url: it.url, source: it.source, sourceKey: it.sourceKey, author: it.author, media: it.media, score: it.score, query: S.plan?.ask || '', pinnedAt: new Date().toISOString() };
+    sig('pin', it, { pos: shownList().indexOf(it) });
+  }
   savePins();
   const b = it.el?.querySelector('.pin');
   if (b) { b.setAttribute('aria-pressed', String(!!pins[it.id])); b.textContent = pins[it.id] ? 'Pinned' : 'Pin'; }
@@ -604,6 +711,184 @@ $('#dlJson').onclick = () => {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
+/* ---------- autocomplete ---------- */
+// As the ask is typed: the patterns the site knows (their names, the phrases designers use, the brand
+// names that stand for them), and asks other designers made (three or more of them; no one's own words).
+let phrases = null;
+async function vocab() {
+  if (phrases) return phrases;
+  const T = (await import('./lib/taxonomy.js')).default, out = new Map();
+  const add = (text, hint, w) => { text = String(text || '').toLowerCase().trim(); if (text.length > 2 && !out.has(text)) out.set(text, { text, hint, w }); };
+  for (const p of T.patterns) { add(p.design || p.name, null, 3); add(p.name, null, 3); }
+  for (const p of T.patterns) for (const a of p.aliases) add(a, p.name, 1);
+  for (const g of T.groups) if (g.label) add(`${g.label} patterns`, `${g.of.length} patterns`, 2);
+  return (phrases = [...out.values()]);
+}
+function localMatches(q, list) {
+  q = q.toLowerCase().replace(/\s+/g, ' ').trimStart();
+  const whole = q.trim();
+  if (whole.length < 2) return [];
+  const at = (t, p) => (t.startsWith(p) ? 2 : t.includes(` ${p}`) ? 1 : 0);
+  const r = list.map(x => ({ ...x, s: at(x.text, whole) })).filter(x => x.s).map(x => ({ ...x, s: x.s + x.w }));
+  // "fintech onbo" → "fintech onboarding": the last word completed, the ones before kept.
+  const words = whole.split(' '), tail = words.pop(), head = words.join(' ');
+  if (r.length < 6 && head && tail.length >= 2) r.push(...list.filter(x => (at(x.text, tail) === 2 || (x.w > 1 && at(x.text, tail))) && !x.text.split(' ').some(w => words.includes(w))).map(x => ({ text: `${head} ${x.text}`, hint: x.hint, s: x.w + at(x.text, tail) - 2 })));
+  const seen = new Set();
+  return r.sort((a, b) => b.s - a.s || a.text.length - b.text.length).filter(x => x.text !== whole && !seen.has(x.text) && seen.add(x.text)).slice(0, 6);
+}
+const sug = { list: [], sel: -1, t: null, n: 0 };
+function closeSuggest() { sug.list = []; sug.sel = -1; clearTimeout(sug.t); sug.n++; const el = $('#suggest'); if (el) { el.hidden = true; el.replaceChildren(); } $('#q')?.setAttribute('aria-expanded', 'false'); }
+function drawSuggest() {
+  const el = $('#suggest');
+  if (!sug.list.length) { closeSuggest(); return; }
+  el.replaceChildren(...sug.list.map((x, i) => h('li', { role: 'option', id: `sg${i}`, 'aria-selected': String(i === sug.sel), class: x.popular ? 'pop' : '',
+    onmousedown: e => { e.preventDefault(); pickSuggest(x); } },
+    h('span', { class: 't', text: x.text }), x.popular ? h('small', { text: 'asked by designers' }) : x.hint ? h('small', { text: x.hint }) : null)));
+  el.hidden = false;
+  $('#q').setAttribute('aria-expanded', 'true');
+  $('#q').setAttribute('aria-activedescendant', sug.sel >= 0 ? `sg${sug.sel}` : '');
+}
+function pickSuggest(x) { sig('refine', null, { kind: 'suggest' }); closeSuggest(); hunt(x.text); }
+async function suggestFor(q) {
+  const n = ++sug.n;
+  const local = localMatches(q, await vocab());
+  if (n !== sug.n) return;
+  sug.list = local; sug.sel = -1; drawSuggest();
+  // (Other designers' asks: a moment later, once typing pauses.)
+  clearTimeout(sug.t);
+  sug.t = setTimeout(async () => {
+    const pop = (await loadFb().then(m => m.popular(q.trim())).catch(() => [])).map(x => ({ text: x.ask, popular: true }));
+    if (n !== sug.n || !pop.length) return;
+    const seen = new Set(pop.map(x => x.text));
+    sug.list = [...pop.slice(0, 3), ...local.filter(x => !seen.has(x.text))].slice(0, 7); drawSuggest();
+  }, 250);
+}
+$('#q').addEventListener('input', e => { const q = e.target.value; if (q.trim().length < 2) closeSuggest(); else suggestFor(q); });
+$('#q').addEventListener('keydown', e => {
+  if ($('#suggest').hidden || !sug.list.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    // (Past either end: back to what was typed.)
+    e.preventDefault();
+    const i = sug.sel + (e.key === 'ArrowDown' ? 1 : -1);
+    sug.sel = i >= sug.list.length ? -1 : i < -1 ? sug.list.length - 1 : i;
+    drawSuggest();
+  }
+  else if (e.key === 'Enter' && sug.sel >= 0) { e.preventDefault(); pickSuggest(sug.list[sug.sel]); }
+  else if (e.key === 'Tab' && sug.sel >= 0) { e.preventDefault(); $('#q').value = sug.list[sug.sel].text; suggestFor($('#q').value); }
+  else if (e.key === 'Escape') closeSuggest();
+});
+$('#q').addEventListener('blur', () => setTimeout(closeSuggest, 120));
+
+/* ---------- image search ---------- */
+// A picture instead of words (pasted, dropped, chosen, or ?like=<address> from the browser extension): the
+// vision model reads which pattern it shows, the hunt runs for that pattern, and what's found is ranked by
+// how much it looks like the picture.
+async function imageHunt(input, thumb) {
+  if (!canSee) { flash('Image search needs a browser with Web Workers and WebAssembly.'); return; }
+  const note = $('#imgNote');
+  note.hidden = false; note.textContent = 'Reading your picture…';
+  try {
+    const V = await loadVision();
+    const r = await V.probe(input);
+    // The pattern to search: what the index's nearest verified results were found for (three or more close
+    // ones agreeing), else the model's own read of the picture. The runners-up stay a click away.
+    const [T, near] = await Promise.all([import('./lib/taxonomy.js').then(m => m.default), loadFb().then(m => m.like(r.vec)).catch(() => null)]);
+    const byId = id => T.patterns.find(p => p.id === id);
+    const agreed = (near?.patterns || []).filter(x => x.near >= 3 && x.share >= 0.4);
+    const seen = new Set(), alts = [...agreed.map(x => byId(x.k)), ...r.top.map(x => byId(x.id))]
+      .filter(p => p && !seen.has(p.id) && seen.add(p.id)).slice(0, 3).map(p => ({ id: p.id, name: p.name, q: (p.design || p.name).toLowerCase() }));
+    if (!alts.length) throw new Error('no pattern matched');
+    note.hidden = true;
+    hunt(alts[0].q, { probe: { vec: r.vec, thumb, alts, byIndex: agreed.length > 0 } });
+  } catch (e) {
+    note.textContent = `Couldn't read that picture (${String(e?.message || e).slice(0, 80)}). Try another, or describe it in words.`;
+    setTimeout(() => { note.hidden = true; }, 5000);
+  }
+}
+function flash(text) { const n = $('#imgNote'); n.hidden = false; n.textContent = text; setTimeout(() => { n.hidden = true; }, 4000); }
+const imageFile = f => f && /^image\//.test(f.type) && f.size < 15e6 ? f : null;
+$('#imgBtn').onclick = () => $('#imgFile').click();
+$('#imgFile').addEventListener('change', e => { const f = imageFile(e.target.files?.[0]); if (f) imageHunt(f, URL.createObjectURL(f)); e.target.value = ''; });
+addEventListener('paste', e => {
+  const f = imageFile([...(e.clipboardData?.files || [])][0]);
+  if (!f) return;
+  e.preventDefault(); imageHunt(f, URL.createObjectURL(f));
+});
+addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); document.body.classList.add('dropping'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
+addEventListener('drop', e => {
+  document.body.classList.remove('dropping');
+  const f = imageFile([...(e.dataTransfer?.files || [])][0]);
+  if (!f) return;
+  e.preventDefault(); imageHunt(f, URL.createObjectURL(f));
+});
+
+/* ---------- shared boards ---------- */
+// A board as a link: its results (the same fields the index keeps) stored on the site's proxy, read-only.
+const proxyBase = () => String(ENV.DESIGN_PROXY || '').replace(/\/$/, '');
+$('#shareBoard').onclick = async e => {
+  const b = e.currentTarget, list = Object.values(pins);
+  if (!list.length || !proxyBase()) { b.textContent = !list.length ? 'Pin something first' : 'Sharing needs the proxy'; setTimeout(() => { b.textContent = 'Share link'; }, 1800); return; }
+  b.disabled = true; b.textContent = 'Sharing…';
+  try {
+    const title = (list.map(p => p.query).find(Boolean) || 'Patternhunt board').slice(0, 80);
+    const r = await fetch(`${proxyBase()}/boards`, { method: 'POST', headers: { 'content-type': 'text/plain' }, credentials: 'omit',
+      body: JSON.stringify({ title, items: list.map(p => ({ title: p.title, url: p.url, source: p.source, sourceKey: p.sourceKey, author: p.author, media: p.media, query: p.query })) }) });
+    const d = await r.json();
+    if (!d.id) throw new Error(d.error || 'failed');
+    const link = `${location.origin}${location.pathname}?board=${d.id}`;
+    await navigator.clipboard.writeText(link).catch(() => {});
+    b.textContent = 'Link copied';
+  } catch { b.textContent = "Couldn't share"; }
+  setTimeout(() => { b.textContent = 'Share link'; b.disabled = false; }, 2200);
+};
+async function openBoard(id) {
+  await CONFIG;
+  if (!proxyBase()) return;
+  S.boardView = { id, title: 'Loading…' }; S.plan = { slots: [], rest: [], mods: [], media: [], not: [], refine: [], must: [], products: [] };
+  renderBrief();
+  try {
+    const d = await fetch(`${proxyBase()}/boards/${encodeURIComponent(id)}`, { credentials: 'omit' }).then(r => r.json());
+    if (!d.items) throw new Error(d.error || 'no such board');
+    S.boardView = { id, title: d.title };
+    const list = d.items.map((x, i) => ({ ...x, id: `bd-${x.key || i}`, score: 99, base: 99, vision: { ui: 1 }, origin: x.origin || 'Saved' }));
+    S.items = list; S.byId = new Map(list.map(x => [x.id, x])); S.doneInfo = null;
+    render(); renderBrief();
+  } catch (e) { S.boardView = { id, title: `Couldn't open this board (${String(e?.message || e).slice(0, 60)})` }; renderBrief(); }
+}
+function saveAll() {
+  let n = 0;
+  for (const it of S.items) if (!pins[it.id]) { pins[it.id] = { id: it.id, title: it.title, url: it.url, source: it.source, sourceKey: it.sourceKey, author: it.author, media: it.media, score: it.score, query: it.query || S.boardView?.title || '', pinnedAt: new Date().toISOString() }; n++; }
+  savePins(); sig('save', null);
+  flash(`${n} saved to your board.`);
+}
+// From the browser extension: "Save to Patternhunt" on any picture (?save=<image>&from=<page>&title=…).
+function saveFromLink(p) {
+  const src = p.get('save'), from = p.get('from') || src;
+  if (!/^https:\/\//i.test(src || '') || !/^https?:\/\//i.test(from || '')) return;
+  let host = '';
+  try { host = new URL(from).hostname.replace(/^www\./, ''); } catch {}
+  const id = `sv-${src.slice(-80)}`;
+  pins[id] = { id, title: (p.get('title') || host).slice(0, 200), url: from, source: host, media: { type: /\.gif(\?|$)/i.test(src) ? 'gif' : 'image', src }, score: 0, query: '', pinnedAt: new Date().toISOString() };
+  savePins(); sig('save', null);
+  renderBoard(); $('#drawer').hidden = false;
+  const url = new URL(location.href);
+  for (const k of ['save', 'from', 'title']) url.searchParams.delete(k);
+  history.replaceState(null, '', url);
+}
+
+/* ---------- sharing what you do (anonymously) ---------- */
+function renderPrivacy() {
+  const el = $('#privacy');
+  fb(m => {
+    const on = m.sharing(), dnt = m.browserSaysNo();
+    el.replaceChildren(
+      h('span', { text: on ? 'Patternhunt learns from what designers pin, copy and open, anonymously: no accounts, cookies or addresses kept.' : dnt ? 'Your browser asks sites not to track it: nothing you do here is shared.' : 'Sharing is off: nothing you do here is sent.' }),
+      dnt ? null : h('button', { class: 'linkish', type: 'button', text: on ? 'Turn off' : 'Turn on', onclick: () => { m.setSharing(!on); renderPrivacy(); } }),
+      h('a', { href: 'insights.html', text: 'What designers search for' }));
+  });
+}
+
 /* ---------- controls ---------- */
 $('#form').addEventListener('submit', e => { e.preventDefault(); if (S.busy) { S.es?.close(); finish(); } else hunt(); });
 function renderStrict() { for (const b of $('#strict').children) b.setAttribute('aria-pressed', String(b.dataset.v === S.strict)); }
@@ -631,7 +916,7 @@ $('#q').addEventListener('input', e => {
 });
 $('#fText').addEventListener('input', e => { S.f.text = e.target.value; render(); renderBrief(); });
 $('#fMin').addEventListener('input', e => { S.f.min = +e.target.value; $('#fMinOut').textContent = e.target.value; render(); });
-$('#fSort').addEventListener('change', e => { S.f.sort = e.target.value; render(); });
+$('#fSort').addEventListener('change', e => { S.f.sort = e.target.value; sig('filter', null, { name: `sort:${S.f.sort}` }); render(); });
 $('#examples').replaceChildren(...EXAMPLES.map(x => h('button', { type: 'button', text: x, onclick: () => hunt(x) })));
 
 renderStrict(); renderSize(); renderBoardCount();
@@ -658,4 +943,11 @@ $('#keys').addEventListener('close', async () => {
 });
 const params = new URLSearchParams(location.search);
 if (params.get('s')) { S.strict = params.get('s'); renderStrict(); }
-if (params.get('q')) hunt(params.get('q')); else $('#q').focus();
+renderPrivacy();
+if (params.get('note')) flash(params.get('note').slice(0, 200));
+if (params.get('save')) saveFromLink(params);
+if (params.get('board')) openBoard(params.get('board'));
+else if (/^https:\/\//i.test(params.get('like') || '')) imageHunt(params.get('like'), params.get('like'));
+else if (params.get('q')) hunt(params.get('q')); else $('#q').focus();
+// (The feedback module loads once the page has settled, so the first pin or view isn't kept waiting.)
+setTimeout(() => loadFb().catch(() => {}), 1500);

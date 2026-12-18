@@ -1,0 +1,58 @@
+<style>
+  body{margin:0;font:12px/1.45 Inter,system-ui,sans-serif;color:var(--figma-color-text,#111);background:var(--figma-color-bg,#fff)}
+  form{display:flex;gap:6px;padding:10px;position:sticky;top:0;background:inherit;z-index:1;border-bottom:1px solid var(--figma-color-border,#e5e5e5)}
+  input{flex:1;border:1px solid var(--figma-color-border,#e5e5e5);border-radius:6px;padding:7px 9px;font:inherit;color:inherit;background:transparent;outline:0}
+  input:focus{border-color:var(--figma-color-border-brand-strong,#0d99ff)}
+  button{border:0;border-radius:6px;padding:0 12px;font:inherit;font-weight:600;background:var(--figma-color-bg-brand,#0d99ff);color:var(--figma-color-text-onbrand,#fff);cursor:pointer}
+  .note{padding:8px 10px;color:var(--figma-color-text-secondary,#666)}
+  .grid{columns:2;column-gap:8px;padding:0 10px 10px}
+  .cell{break-inside:avoid;margin-bottom:8px;cursor:pointer;border-radius:6px;overflow:hidden;border:1px solid var(--figma-color-border,#e5e5e5);background:var(--figma-color-bg-secondary,#f5f5f5)}
+  .cell img{display:block;width:100%}
+  .cell span{display:block;padding:4px 6px;color:var(--figma-color-text-secondary,#666);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cell.busy{opacity:.5;pointer-events:none}
+  a{color:inherit}
+</style>
+<form id="f"><input id="q" placeholder="ai thinking state, command palette…" aria-label="Pattern"><button>Search</button></form>
+<div class="note" id="note">References designers' searches on Patternhunt verified. Click one to place it.</div>
+<div class="grid" id="grid"></div>
+<script>
+const PROXY = 'https://patternhunt-design.patternhunt.workers.dev';
+const SITE = 'https://playgroundpage.github.io/patternhunt/';
+const $ = s => document.querySelector(s);
+const pic = m => (m.type === 'image' || m.type === 'gif' ? m.full || m.src : m.poster);
+const via = (u, w, png) => `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}${png ? '&output=png' : '&output=webp'}&n=1`;
+$('#f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('#q').value.trim();
+  if (!q) return;
+  $('#note').textContent = 'Searching…'; $('#grid').replaceChildren();
+  try {
+    const d = await fetch(`${PROXY}/recall?q=${encodeURIComponent(q)}`).then(r => r.json());
+    const items = (d.items || []).filter(x => pic(x.item.media));
+    if (!items.length) {
+      $('#note').innerHTML = '';
+      $('#note').append(`Nothing in the index for “${q}” yet. `, Object.assign(document.createElement('a'), { href: `${SITE}?q=${encodeURIComponent(q)}`, target: '_blank', textContent: 'Hunt it on Patternhunt' }), ' and it fills in.');
+      return;
+    }
+    $('#note').textContent = `${items.length} verified references for “${q}”, most saved first. Click to place.`;
+    for (const x of items) {
+      const it = x.item, cell = document.createElement('div');
+      cell.className = 'cell'; cell.title = `${it.title || ''} · ${it.source || ''}`;
+      const img = document.createElement('img'); img.loading = 'lazy'; img.alt = ''; img.src = via(pic(it.media), 360);
+      img.onerror = () => cell.remove();
+      const cap = document.createElement('span'); cap.textContent = `${it.source || ''}${x.stats && x.stats.pins ? ` · ${x.stats.pins} pins` : ''}`;
+      cell.append(img, cap);
+      cell.onclick = async () => {
+        cell.classList.add('busy');
+        try {
+          const bytes = await fetch(via(pic(it.media), 1600, true)).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+          parent.postMessage({ pluginMessage: { type: 'place', bytes: new Uint8Array(bytes), title: it.title, source: it.source, url: it.url } }, '*');
+        } catch { cell.classList.remove('busy'); $('#note').textContent = "Couldn't fetch that picture: try another."; }
+      };
+      $('#grid').append(cell);
+    }
+  } catch (err) { $('#note').textContent = `Search failed (${String(err.message || err).slice(0, 60)}).`; }
+});
+onmessage = e => { if (e.data.pluginMessage?.type === 'placed') document.querySelectorAll('.cell.busy').forEach(c => c.classList.remove('busy')); };
+$('#q').focus();
+</script>

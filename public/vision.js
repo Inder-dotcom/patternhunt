@@ -73,7 +73,7 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
     const m = vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
     const sd = Math.sqrt(vals.reduce((a, b) => a + (b - m) ** 2, 0) / (vals.length || 1)) || 0.02;
     const out = new Map();
-    for (const [id, r] of raw) out.set(id, { ui: r.ui, match: r.s == null || vals.length < 6 ? null : (r.s - m) / sd, dupOf: dupOf.get(id) || null });
+    for (const [id, r] of raw) out.set(id, { ui: r.ui, match: r.s == null || vals.length < 6 ? null : (r.s - m) / sd, dupOf: dupOf.get(id) || null, px: r.px || null, seeded: !!r.seeded });
     for (const id of lost) out.set(id, { failed: true });
     return out;
   }
@@ -111,7 +111,7 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
       }).then(data => {
         if (stopped) return;
         last = Date.now();
-        if (data?.vec) { vecs.set(it.id, data.vec); twins(it.id, data.vec); raw.set(it.id, score(data.vec, it.sourceKey)); }
+        if (data?.vec) { vecs.set(it.id, data.vec); twins(it.id, data.vec); raw.set(it.id, { ...score(data.vec, it.sourceKey), px: data.px || null }); }
         else lost.add(it.id); // couldn't be fetched (or timed out): the visitor is told, the result isn't held back
         emit(); pump();
       });
@@ -124,13 +124,27 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
       if (!fresh.length) return;
       try { await init(); } catch { return; }
       if (stopped) return;
+      // A result the index already holds, verified alike by two visitors: its stored vector, no download.
+      // (Packed as signed bytes: unpack() normalises, so the scale doesn't matter.)
+      const known = fresh.filter(it => it.storedVec);
+      for (const it of known) {
+        const v = unpack({ s: 1, q: it.storedVec });
+        if (v.length !== 512) continue;
+        vecs.set(it.id, v); twins(it.id, v); raw.set(it.id, { ...score(v, it.sourceKey), seeded: true });
+      }
+      if (known.length) { last = Date.now(); emit(); }
+      const rest = fresh.filter(it => !vecs.has(it.id));
+      if (!rest.length) return;
       // Best-ranked first: they're what the visitor sees.
-      queue.push(...fresh); queue.sort((a, b) => b.score - a.score);
+      queue.push(...rest); queue.sort((a, b) => b.score - a.score);
       last = Date.now();
       pump();
     },
     progress: () => ({ done: raw.size, lost: lost.size, total: queued.size, idle: Date.now() - last, workers: workers.length }),
     has: id => vecs.has(id),
+    vecOf: id => vecs.get(id) || null,
+    /** How much each checked result looks like a picture's vector (image search). */
+    likeness: vec => new Map([...vecs].filter(([k]) => !dupOf.has(k)).map(([k, w]) => [k, dot(vec, w)])),
     /** Every checked result by likeness to this one, most alike first (copies left out). */
     similar(id) {
       const v = vecs.get(id);
@@ -139,4 +153,23 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
     },
     stop() { stopped = true; queue.length = 0; clearTimeout(flush); },
   };
+}
+
+/**
+ * A picture of the visitor's own (pasted, dropped, or an address), for image search: its vector, its pixel
+ * tags, and the patterns it looks most like, best first.
+ */
+export async function probe(input) {
+  await init();
+  const w = workers[0];
+  const id = `probe-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const data = await new Promise((res, rej) => {
+    waiting.set(id, res);
+    w.busy++;
+    w.postMessage({ type: 'embed', id, ...(input instanceof Blob ? { blob: input } : { src: String(input) }) });
+    setTimeout(() => { if (waiting.has(id)) { waiting.delete(id); w.busy--; rej(new Error('the picture took too long')); } }, 30000);
+  });
+  if (!data?.vec) throw new Error(data?.error || "couldn't read that picture");
+  const top = Object.entries(prompts.labels).map(([k, v]) => ({ id: k, s: dot(data.vec, v) })).sort((a, b) => b.s - a.s).slice(0, 5);
+  return { vec: data.vec, px: data.px || null, top };
 }

@@ -8,3 +8,16 @@ workers_dev = true
 # Workers AI (free tier) reads each new ask: /brief.
 [ai]
 binding = "AI"
+
+# The index and feedback store: one SQLite Durable Object (free plan). See store.js.
+[[durable_objects.bindings]]
+name = "INDEX"
+class_name = "Index"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Index"]
+
+# Daily upkeep: visitor hashes, salts and quotas past yesterday are deleted.
+[triggers]
+crons = ["23 4 * * *"]

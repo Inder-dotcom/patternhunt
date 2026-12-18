@@ -3,7 +3,7 @@
 set -euo pipefail
 rm -rf site && mkdir -p site/lib/sources site/lib/live site/vendor
 cp public/* site/
-cp lib/http.js lib/query.js lib/engine.js lib/static.js lib/platforms.js lib/intent.js lib/rank.js lib/feed.js lib/taxonomy.js site/lib/
+cp lib/http.js lib/query.js lib/engine.js lib/static.js lib/platforms.js lib/intent.js lib/rank.js lib/feed.js lib/taxonomy.js lib/signals.js site/lib/
 cp lib/live/*.js site/lib/live/
 cp lib/sources/{youtube,vimeo,reddit,brave,arena}.js site/lib/sources/
 # In-browser vision runtime (transformers.js + ONNX Runtime Web), served same-origin.

@@ -14,7 +14,7 @@ npm test
 
 ## How a hunt works
 
-Every search is live. Nothing comes from a pre-built library.
+Every search is live. Nothing comes from a pre-built library: the index (below) holds only what earlier live hunts found and verified, so a repeat ask answers at once while the live search runs.
 
 1. **Dissect the ask** (`lib/intent.js`, local, instant). The ask is mapped onto about 110 UI patterns (`lib/taxonomy.js`), each with the ways people say it ("cmd k menu" means command palette). It is split into parts:
    - **Pattern (head):** the exact thing wanted. AI inside an object is its own pattern. "AI editing table" means AI in tables and spreadsheets (AI columns, cells filled or changed by AI), not suggested edits plus the word "table". "AI patterns for AI processing" means the thinking or processing state. "AI patterns for suggestions in chat" means suggested prompts and replies. Neither means AI chat in general, so neither shows generic chat screens. Words that only mean the pattern together are read in any order, with filler in between ("suggestions … in chat", "ai … processing").
@@ -126,6 +126,32 @@ One-time setup, in the repo's **Settings → Secrets and variables → Actions**
 4. Optional: `YOUTUBE_API_KEY` (Google Cloud console → enable "YouTube Data API v3" → Credentials → API key) for the products' demo videos.
 
 The next Pages build deploys the worker and points the site at it. To host the proxy elsewhere, set the repository variable `DESIGN_PROXY_URL` instead.
+
+## The index and the feedback loop
+
+The site learns from what designers do, with no accounts. One SQLite Durable Object (`proxy/store.js`, Cloudflare free plan) sits behind the proxy; `lib/signals.js` holds what the page, the proxy and the tests share.
+
+- **The index.** A result that passed a visitor's vision check in Strict or Balanced is filed under the ask's patterns (`POST /ingest`), with its packed vision vector and pixel tags. A result is **trusted** once two different visitors' checks saw the same picture (their vectors must agree, so a made-up vector can't vouch for anything). The next hunt for that pattern gets the index's results first (`GET /recall`, cached two minutes at the edge, no search spent). Trusted ones come with their vectors, so the browser shows them without downloading and checking them again. Every one is still scored against the new ask.
+- **Signals** (`POST /signal`, sent as text/plain by `sendBeacon`): hunts, views (a card at least half on screen), opens, pins (with where they sat in the feed), copies, clicks to the source, "More like this", "Not a match" reports, and which suggestion was taken.
+- **Ranking from use.** Each result moves up by its pins, copies, opens and source clicks against its views (0 to +10, `boostOf`). Each source gets a weight from its pin rate, −4 to +4, once there are 200 views (`sourceWeights`). The three results pinned most for a pattern get +12 and a **Saved most** badge. Two different visitors' reports take a result out of the index.
+- **Autocomplete** under the search box: the taxonomy's pattern names and the phrases designers use, and the last word completed ("fintech onbo" → "fintech onboarding"). Asks three or more designers made show as "asked by designers" (`GET /suggest`).
+- **Did you mean.** A misspelt ask ("comand pallete") is offered spelt right when that names a pattern.
+- **Image search.** Paste, drop or choose a picture, or open `?like=<address>`. The vision model embeds it, and the index's 15 nearest verified results vote for the patterns they were found for (`POST /like`). If three or more agree (at least 40% of the vote), that pattern is searched; otherwise the model's own read of the picture is. Results are ranked by likeness to your picture. The runners-up are one click away.
+- **Look filters**, read off each picture's pixels: dark or light, accent colour, phone or desktop, moving.
+- **Shared boards.** "Share link" stores the board (`POST /boards`) and copies a read-only `?board=` link with "Save all to my board".
+- **Insights** (`insights.html`, `GET /insights`): hunts and pins per day, pins pinned most, asks asked most, asks coming up short (few or no results), asks no pattern matched (the next patterns to add), pin rate by source, where pins land in the feed, and which refinements are used.
+- **Privacy.** No accounts, cookies or IP addresses are kept. A visitor is counted as a hash of the day's random salt, their address and browser; the salt is deleted after two days, so yesterday's visitors can't be linked to today's. An ask appears in autocomplete or insights only after three different visitors made it. Visitors can turn sharing off in the footer, and nothing is sent when the browser asks sites not to track (Do Not Track, Global Privacy Control). Daily allowances per visitor (1,500 indexed results, 4,000 events, 30 boards, 300 image searches) stop one browser from flooding it. A daily cron (`23 4 * * *`) forgets visitor hashes, salts and allowances, and asks fewer than three people made once they are a month old.
+- **Quality test set.** `eval/asks.json` holds 118 designer asks with the pattern each means; `node scripts/eval.mjs` lists the misses (now 117/118 read right). The tests fail below 97%.
+
+The workflow deploys the worker with the index, falling back to deploying without it if the token can't (`wrangler.noindex.toml`). The site still works then, with no learning.
+
+### Browser extension (`extension/`)
+
+Chrome MV3. Right-click a picture: **Save to Patternhunt** (opens the site with `?save=`, which pins it) or **Find patterns like this** (`?like=`). Right-click selected text to search it. The popup is a search box. To use it now: `chrome://extensions` → Developer mode → Load unpacked → the `extension` folder. Publishing to the Chrome Web Store needs your own developer account (one-time $5).
+
+### Figma plugin (`figma-plugin/`)
+
+Search the index from Figma or FigJam and click a result to place it on the canvas as an image (fetched as a PNG through wsrv.nl). It reads `GET /recall?q=`, which the proxy answers for the plugin's sandboxed frame (origin `null`); the plugin can't write. To use it now: Figma desktop → Plugins → Development → Import plugin from manifest → `figma-plugin/manifest.json`. Publishing to the Community needs your own Figma account.
 
 ## What the best references do
 

@@ -1,0 +1,13 @@
+{
+  "name": "Patternhunt",
+  "id": "patternhunt",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma", "figjam"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["https://patternhunt-design.patternhunt.workers.dev", "https://wsrv.nl"],
+    "reasoning": "Searches the Patternhunt index (verified UX/UI references) and fetches the chosen picture as a PNG through wsrv.nl, an open image proxy, to place it on the canvas."
+  }
+}

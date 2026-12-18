@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Patternhunt",
+  "version": "1.0.0",
+  "description": "Save any interface picture to your Patternhunt board, or find the exact UX/UI pattern it shows, from shipped products, boards and galleries.",
+  "permissions": ["contextMenus"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Search Patternhunt" },
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }
+}

@@ -58,16 +58,24 @@ const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const EXCLUDE = ['shutterstock.com', 'istockphoto.com', 'gettyimages.com', 'alamy.com', 'dreamstime.com', 'depositphotos.com', '123rf.com', 'vecteezy.com', 'freepik.com', 'stock.adobe.com', 'canva.com', 'themeforest.net', 'envato.com', 'creativemarket.com', 'pngtree.com', 'pngwing.com'];
 import { pageImages } from './pages.js';
 import { BRIEF_MODELS, briefMessages, readBrief } from './brief.js';
+import { Index } from './store.js';
+import { understand } from '../lib/intent.js';
+import { askKeys } from '../lib/signals.js';
+// The index and feedback store (a SQLite Durable Object): see store.js.
+export { Index };
 
 const TAVILY_DEFAULT = 'https://api.tavily.com/search';
 const BRAVE_DEFAULT = 'https://api.search.brave.com/res/v1/images/search';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Read-only index routes also answer the Figma plugin, whose frame has no origin of its own ("null").
+const OPEN_READS = new Set(['/recall', '/suggest']);
 function corsFor(req, env) {
   const origin = req.headers.get('origin') || '';
   const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  const ok = allowed.includes('*') || allowed.includes(origin);
-  return { ok, headers: { 'access-control-allow-origin': ok ? origin || '*' : 'null', 'access-control-allow-methods': 'GET, OPTIONS', vary: 'origin' } };
+  const open = origin === 'null' && req.method !== 'POST' && OPEN_READS.has(new URL(req.url).pathname);
+  const ok = allowed.includes('*') || allowed.includes(origin) || open;
+  return { ok, headers: { 'access-control-allow-origin': ok ? origin || '*' : 'null', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', vary: 'origin' } };
 }
 const json = (body, status, headers, maxAge = 0) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': maxAge ? `public, max-age=${maxAge}` : 'no-store', ...headers },
@@ -286,12 +294,52 @@ async function videos(url, env, ctx, cors) {
   return json(body, 200, cors.headers);
 }
 
+// ---------- the index and feedback routes (store.js, in a Durable Object) ----------
+const INDEX_ROUTES = /^\/(recall|suggest|insights|ingest|signal|like|boards(\/[a-z0-9]{10})?)$/;
+// How long each read is shared at the edge: the index changes by the minute, boards never.
+const READ_TTL = { '/recall': 120, '/suggest': 300, '/insights': 300 };
+async function indexRoute(req, url, env, ctx, cors) {
+  if (!env.INDEX) return json({ error: 'the index is not set up on this proxy' }, 503, cors.headers);
+  const path = url.pathname, store = env.INDEX.get(env.INDEX.idFromName('main'));
+  const ask = r => store.fetch('https://index/', { method: 'POST', body: JSON.stringify(r) }).then(x => x.json().then(body => ({ status: x.status, body })));
+  if (req.method === 'GET') {
+    const query = {};
+    if (path === '/recall') {
+      // By the ask's keys (the site knows them), or by the ask itself (the extension, the Figma plugin).
+      const q = (url.searchParams.get('q') || '').trim().slice(0, 120);
+      query.keys = q ? askKeys(understand(q)) : (url.searchParams.get('k') || '').split(',').map(k => k.trim()).filter(Boolean).sort().slice(0, 4);
+      if (!query.keys.length) return json({ keys: [], items: [], weights: {}, top: [] }, 200, cors.headers);
+    }
+    if (path === '/suggest') query.p = (url.searchParams.get('p') || '').slice(0, 80);
+    const ttl = path.startsWith('/boards/') ? 86400 : READ_TTL[path];
+    const key = new Request(`https://cache.patternhunt${path}?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString()}&v=1`);
+    const cache = caches.default, hit = await cache.match(key);
+    if (hit) return new Response(hit.body, { status: hit.status, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
+    const r = await ask({ method: 'GET', path, query });
+    if (r.status === 200) ctx.waitUntil(cache.put(key, json(r.body, 200, {}, ttl)));
+    return json(r.body, r.status, cors.headers);
+  }
+  if (req.method !== 'POST' || !['/ingest', '/signal', '/boards', '/like'].includes(path)) return json({ error: 'not found' }, 404, cors.headers);
+  // (Sent as text/plain, so browsers send it without a preflight, and by sendBeacon as a page closes.)
+  const text = await req.text();
+  if (text.length > 300000) return json({ error: 'too large' }, 413, cors.headers);
+  let body;
+  try { body = JSON.parse(text); } catch { return json({ error: 'bad request' }, 400, cors.headers); }
+  const r = await ask({ method: 'POST', path, body, ip: req.headers.get('cf-connecting-ip') || '', ua: (req.headers.get('user-agent') || '').slice(0, 200) });
+  return json(r.body, r.status, cors.headers);
+}
+
 export default {
+  // Daily upkeep of the store: visitor hashes and salts past yesterday are deleted.
+  async scheduled(event, env, ctx) {
+    if (env.INDEX) ctx.waitUntil(env.INDEX.get(env.INDEX.idFromName('main')).fetch('https://index/', { method: 'POST', body: JSON.stringify({ method: 'TIDY' }) }));
+  },
   async fetch(req, env, ctx) {
     const cors = corsFor(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors.headers });
     if (!cors.ok) return json({ error: 'origin not allowed' }, 403, cors.headers);
     const url = new URL(req.url);
+    if (INDEX_ROUTES.test(url.pathname)) return indexRoute(req, url, env, ctx, cors);
     if (!['/web', '/design', '/videos', '/brief'].includes(url.pathname) || req.method !== 'GET') return json({ error: 'not found' }, 404, cors.headers);
     if (url.pathname === '/videos') return videos(url, env, ctx, cors);
     if (url.pathname === '/brief') return briefRoute(url, env, ctx, cors);

@@ -186,3 +186,36 @@ dialog .row{display:flex;gap:8px;margin-top:18px}
 .buildbar b{display:block;font-size:14px;font-weight:600}
 .buildbar .sub{display:block;color:var(--mute);font-size:13px}
 .buildbar .btn{white-space:nowrap}
+
+/* ---------- search box: image search, autocomplete ---------- */
+.qbox{position:relative;display:flex;align-items:center}
+.qbox input[type=search]{flex:1}
+.imgbtn{border:0;background:none;color:var(--mute);border-radius:8px;width:38px;height:38px;display:grid;place-items:center;flex:none}
+.imgbtn:hover{color:var(--ink);background:var(--panel2)}
+.suggest{position:absolute;left:0;right:0;top:calc(100% + 10px);z-index:30;list-style:none;margin:0;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.suggest[hidden]{display:none}
+.suggest li{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:8px 10px;border-radius:8px;cursor:pointer}
+.suggest li .t{font-size:15px}
+.suggest li small{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.suggest li.pop small{color:var(--acc)}
+.suggest li[aria-selected=true],.suggest li:hover{background:var(--panel2)}
+.imgnote{margin-top:10px;color:var(--mute);font-size:13.5px}
+body.dropping::after{content:"Drop a picture to find patterns like it";position:fixed;inset:12px;z-index:60;display:grid;place-items:center;border:2px dashed var(--acc);border-radius:18px;background:rgba(12,12,13,.82);color:var(--acc);font-weight:700;font-size:20px;pointer-events:none}
+
+/* ---------- look filters, learned badges, report ---------- */
+.chips.look{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chips.look:empty{display:none}
+.swatch{width:20px;height:20px;border-radius:50%;border:1px solid var(--line);background:var(--sw);padding:0;flex:none}
+.swatch[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+.badge.saved{left:auto;right:8px;top:auto;bottom:8px;background:var(--acc);color:var(--acc-ink)}
+.card:hover .badge.saved{opacity:0}
+.btn.quiet{background:none;color:var(--mute)}
+.btn.quiet:hover{color:var(--hot)}
+.brief .grp.dym{color:var(--hot)}
+
+/* ---------- privacy note ---------- */
+.privacy{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:center;color:var(--mute);font-size:12.5px;padding:28px 20px 36px;text-align:center}
+.privacy a{color:var(--mute)}
+.linkish{border:0;background:none;padding:0;text-decoration:underline;color:var(--mute);font-size:inherit}
+.brandrow .ghost{text-decoration:none;font-size:14px}
+.hdr-acts{display:flex;gap:8px;align-items:center}
