@@ -23,13 +23,30 @@ export function setSharing(on) {
 /** A result's key: its picture, wherever it was found (the same key the index files it under). */
 export const keyOf = it => (it.key ||= itemKey({ ...it.media, src: typeof it.media?.src === 'string' ? it.media.src.slice(0, 600) : it.media?.src }));
 
-// (As text/plain: browsers send it without a preflight, and sendBeacon can send it as the page closes.)
+// (As text/plain: browsers send it without a preflight, and sendBeacon can send it as the page closes.
+// Only then is it a keepalive request: browsers cap those at 64 KB in flight, and drop the rest.)
+const queue = [];
+let sending = false;
 function post(path, body, beacon = false) {
   const b = base();
   if (!b) return;
   const text = JSON.stringify(body);
-  if (beacon && navigator.sendBeacon?.(`${b}${path}`, new Blob([text], { type: 'text/plain' }))) return;
-  fetch(`${b}${path}`, { method: 'POST', body: text, headers: { 'content-type': 'text/plain' }, credentials: 'omit', keepalive: text.length < 60000 }).catch(() => {});
+  if (beacon) {
+    if (navigator.sendBeacon?.(`${b}${path}`, new Blob([text], { type: 'text/plain' }))) return;
+    fetch(`${b}${path}`, { method: 'POST', body: text, headers: { 'content-type': 'text/plain' }, credentials: 'omit', keepalive: text.length < 60000 }).catch(() => {});
+    return;
+  }
+  // (One at a time while the page is open: a hunt's batches go in order and none is dropped.)
+  queue.push([`${b}${path}`, text]);
+  if (!sending) drain();
+}
+async function drain() {
+  sending = true;
+  while (queue.length) {
+    const [url, text] = queue.shift();
+    await fetch(url, { method: 'POST', body: text, headers: { 'content-type': 'text/plain' }, credentials: 'omit' }).catch(() => {});
+  }
+  sending = false;
 }
 
 /* ---------- events ---------- */
@@ -92,11 +109,17 @@ function sendIngest(beacon = false) {
   const all = [...pending.values()];
   pending.clear();
   for (const x of all) sent.add(x.key);
-  for (let i = 0; i < all.length; i += 40) post('/ingest', { keys, items: all.slice(i, i + 40) }, beacon);
+  // (About 20 KB a batch: a page closing mid-hunt can still send one by sendBeacon.)
+  for (let i = 0; i < all.length; i += 25) post('/ingest', { keys, items: all.slice(i, i + 25) }, beacon);
 }
 
-addEventListener('pagehide', () => { sendIngest(true); flush(true); });
-addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { sendIngest(true); flush(true); } });
+// Leaving (or hiding the tab): what's waiting goes by sendBeacon, which outlives the page.
+function leave() {
+  while (queue.length) { const [url, text] = queue.shift(); navigator.sendBeacon?.(url, new Blob([text], { type: 'text/plain' })); }
+  sendIngest(true); flush(true);
+}
+addEventListener('pagehide', leave);
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
 
 /* ---------- reads ---------- */
 /** Image search: the verified results nearest a picture's vector, and the patterns they were found for. */
