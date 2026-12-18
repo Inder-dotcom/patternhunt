@@ -198,7 +198,7 @@ async function briefRoute(url, env, ctx, cors) {
   const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 160);
   const read = (url.searchParams.get('read') || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);
-  const key = new Request(`https://cache.patternhunt/brief?q=${encodeURIComponent(q)}&read=${encodeURIComponent(read.toLowerCase())}&v=1`);
+  const key = new Request(`https://cache.patternhunt/brief?q=${encodeURIComponent(q)}&read=${encodeURIComponent(read.toLowerCase())}&v=2`);
   const cache = caches.default;
   const hit = await cache.match(key);
   if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });

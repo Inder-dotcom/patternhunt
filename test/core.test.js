@@ -822,6 +822,16 @@ test('intent: the model\'s read replaces a wrong or missing parser read; style r
   assert.equal(rankScore(shot('An AI video editor interface with a timeline of clips and a preview window.'), it), null, 'AI said only in the search\'s own words');
   // A PR's title names the pattern itself: no evidence words needed.
   assert.ok(rankScore({ id: 'p', title: 'Add AI video editing to the clip view', url: 'https://github.com/a/b/pull/2', context: 'a/b', media: { type: 'video', src: 'https://user-images.githubusercontent.com/2.mp4' }, sourceKey: 'github-pr' }, it));
+  // The model says the parser is wrong but accounts for no more of the ask: the parser's read (and its products) stays.
+  const keep = withBrief(understand('Ai editing table'), { ...b, pattern: 'ai editing table', also: ['smart table editing'], show: 'A table with AI editing suggestions.', parser_ok: false, products: [{ brand: 'Google', site: 'google.com', feature: 'Smart Canvas' }] });
+  assert.deepEqual(keep.slots[0].ids, ['ai-table']);
+  assert.ok(!keep.reread);
+  assert.equal(shippedFor(keep)[0].site, 'notion.com');
+  // It accounts for more ("card", "freeze" and "toggle", not a product card and a toggle): its read wins.
+  const card = withBrief(understand('mobile banking card freeze toggle'), { ...b, pattern: 'card freeze toggle', also: ['card lock switch'], show: 'A toggle on a mobile banking app\'s card screen that freezes the card.', parser_ok: false });
+  assert.ok(card.reread);
+  assert.deepEqual(card.must, []);
+  assert.deepEqual(card.mods, ['mobile'], 'what the parser read as style or platform stays');
   // The parser was right: its pattern stays, the model's multi-word names widen it.
   const ok = withBrief(understand('command palette'), { ...b, pattern: 'command palette', also: ['action search bar', 'omnibox'], parser_ok: true, products: [] });
   assert.deepEqual(ok.slots[0].ids, ['command-palette']);
