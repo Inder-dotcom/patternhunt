@@ -28,7 +28,7 @@
 //
 // Search runs on Tavily (free: 1,000 searches a month, TAVILY_API_KEY) or Brave (BRAVE_API_KEY).
 // The worker answers only the site's own origins, caches every answer at the edge for 12 hours,
-// and stops paid-for calls past a daily budget (DAILY_SEARCHES, default 100) so the monthly
+// and stops paid-for calls past a daily budget (DAILY_SEARCHES, default 400) so the monthly
 // allowance can't be drained in a day. Cached answers keep working past the budget.
 const GROUPS = {
   boards: ['pinterest.com', 'savee.com', 'savee.it', 'cosmos.so'],
@@ -169,7 +169,7 @@ async function brave(q, site, env) {
 
 /** Spends one search from today's budget, or says the budget is used up. Counted per edge location. */
 async function spend(env, cache, kind = 'search') {
-  const caps = { search: [env.DAILY_SEARCHES, 100], video: [env.DAILY_VIDEO_SEARCHES, 80], brief: [env.DAILY_BRIEFS, 120] }[kind];
+  const caps = { search: [env.DAILY_SEARCHES, 400], video: [env.DAILY_VIDEO_SEARCHES, 80], brief: [env.DAILY_BRIEFS, 120] }[kind];
   const cap = caps[0] == null ? caps[1] : +caps[0];
   if (!cap) return true;
   const key = new Request(`https://cache.patternhunt/budget/${kind === 'search' ? '' : `${kind}/`}${new Date().toISOString().slice(0, 10)}`);
@@ -313,7 +313,8 @@ export default {
       if (Object.keys(errors).length && !Object.values(results).some(r => r.length)) return json({ error: Object.values(errors)[0], errors }, 502, cors.headers);
       body = { q, results, errors };
     }
-    ctx.waitUntil(cache.put(key, json(body, 200, {}, 43200)));
+    // What a design site holds for a pattern changes slowly: a week at the edge, shared by every visitor (launches: 12 hours).
+    ctx.waitUntil(cache.put(key, json(body, 200, {}, web && group !== 'launches' ? 604800 : 43200)));
     return json(body, 200, cors.headers);
   },
 };
