@@ -578,6 +578,7 @@ test('rank: a description that only repeats the search\'s words is no evidence',
   assert.equal(rankScore(shot('A clean, modern AI table UI displays a structured data grid with user avatars and status indicators.', 'ai table ui'), intent), null);
   // Shown, not just said: AI at work in the table, beyond the search's words.
   assert.ok(rankScore(shot('An AI editing table where an AI column writes a summary for every row as the user types a prompt.', 'ai editing table'), intent));
+  assert.equal(rankScore(shot('The Shohos interface displays an AI editing table with columns for Name and Description.', 'ai editing table'), intent, 'explore'), null, 'not even exploring');
   // Without the echo, the old reading still applies.
   assert.ok(rankScore({ ...shot('The Shohos interface displays an AI editing table with columns for Name and Description.', 'x'), echo: null }, intent));
 });
