@@ -103,10 +103,12 @@ function siteOf(u, sites) {
   try { h = new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; }
   if (/(^|\.)pinimg\.com$/.test(h)) return 'pinterest.com';
   if (/^ph-(files|static)\.imgix\.net$/.test(h) && (!sites.length || sites.includes('producthunt.com'))) return 'producthunt.com';
+  // The site itself first (learn.microsoft.com is Microsoft Learn's, not Microsoft Design's), then a brand in the host.
+  for (const s of sites) if (h === s || h.endsWith(`.${s}`)) return s;
   for (const s of sites) {
     const brand = s.split('.')[0];
     // (A brand that's a plain word, "developer" of developer.apple.com or "design" of design.gitlab.com, names nobody's host.)
-    if (h === s || h.endsWith(`.${s}`) || (brand.length > 4 && !PLAIN.has(brand) && h.includes(brand))) return s;
+    if (brand.length > 4 && !PLAIN.has(brand) && h.includes(brand)) return s;
   }
   return sites.length ? '' : h.split('.').slice(-2).join('.');
 }

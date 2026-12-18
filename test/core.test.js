@@ -768,6 +768,12 @@ test('design systems: the makers\' own guidance, the AI pattern libraries for AI
     for (const site of ['cloudscape.design', 'carbondesignsystem.com', 'atlassian.design', 'design.gitlab.com', 'microsoft.com', 'lightningdesignsystem.com', 'palantir.com', 'pair.withgoogle.com', 'shapeof.ai'])
       assert.ok(bodies[0].include_domains.includes(site), site);
     assert.deepEqual(d.items.map(i => i.site), ['cloudscape.design', 'cloudscape.design'], 'a CDN picture belongs to the page it is on');
+    // A host is its own site before it is a brand's: Microsoft Learn's and the Tech Community's pictures aren't Microsoft Design's.
+    globalThis.fetch = async (url, init) => { bodies.push(JSON.parse(init.body)); return new Response(JSON.stringify({ results: [], images: [
+      { url: 'https://learn.microsoft.com/media/agent-chat.png', description: 'An agent chat pane' }, { url: 'https://techcommunity.microsoft.com/i/chat.png', description: 'A chat pane' }] })); };
+    const ms = await (await ask('ai-systems')).json();
+    bodies.splice(1);
+    assert.deepEqual(ms.items.map(i => i.site), ['learn.microsoft.com', 'microsoft.com']);
     await ask('systems');
     for (const site of ['m3.material.io', 'fluent2.microsoft.design', 'blueprintjs.com', 'nasa.github.io', 'component.gallery', 'polaris.shopify.com']) assert.ok(bodies[1].include_domains.includes(site), site);
     await ask('motion-systems');
