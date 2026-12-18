@@ -15,7 +15,7 @@
 //              pattern (?sites=notion.com,airtable.com…) and each page's pictures come with their alt text and
 //              the heading and words around them, what the page itself says each one shows
 //
-//   GET /web?q=onboarding+ui&group=boards[&alt=…]  → { q, group, items: [{ src, desc, site, page, title }] }
+//   GET /web?q=onboarding+ui&group=boards[&alt=…]  → { q, group, items: [{ src, desc, site, page, title }], pages: [{ url, title }][, since] }
 //   GET /web?q=ai+autofill+column&group=products&sites=notion.com,airtable.com
 //       → { q, group, sites, pages: [{ url, title, images }], items: [{ src, desc, alt, heading, near, site, page, title }] }
 //   (alt: a second phrasing, tried only when the first finds next to nothing: search is literal.)
@@ -126,7 +126,9 @@ async function tavily(q, sites, env, { anyHost = false, recent = null } = {}) {
     if (!recent || !/ 4(00|22)$/.test(String(e.message))) throw e;
     delete body.time_range; d = await tavilyCall(body, env);
   }
-  return searchImages(d, sites, anyHost);
+  // The pages found too (a launch board's page names its product even when no picture was tied to it).
+  const pages = (d.results || []).slice(0, 20).map(p => ({ url: p.url, title: String(p.title || '').slice(0, 120) }));
+  return { items: searchImages(d, sites, anyHost), pages, since: body.time_range || null };
 }
 
 /** A feature on the products' own pages: every page's pictures with the page's own words, then the search's described ones. */
@@ -256,15 +258,15 @@ export default {
           return json(body, 200, cors.headers);
         }
         const opts = { anyHost: ANY_HOST.has(group), recent: RECENT[group] || null };
-        let items = await tavily(q, sites, env, opts), used = q;
-        if (items.length < 2 && alt && alt !== q && await spend(env, cache)) { const more = await tavily(alt, sites, env, opts); if (more.length > items.length) { items = more; used = alt; } }
-        body = { q: used, group, items };
+        let r = await tavily(q, sites, env, opts), used = q;
+        if (r.items.length < 2 && alt && alt !== q && await spend(env, cache)) { const more = await tavily(alt, sites, env, opts); if (more.items.length > r.items.length) { r = more; used = alt; } }
+        body = { q: used, group, items: r.items, pages: r.pages, ...(r.since ? { since: r.since } : {}) };
       } catch (e) { return json({ error: String(e.message || e) }, 502, cors.headers); }
     } else {
       const results = Object.fromEntries(sites.map(s => [s, []])), errors = {};
       if (env.TAVILY_API_KEY) {
         try {
-          for (const it of await tavily(q, sites, env)) results[it.site]?.push({ title: it.title || it.desc.slice(0, 120) || q, url: it.page || it.src, description: it.desc, properties: { url: it.src }, thumbnail: { src: it.src } });
+          for (const it of (await tavily(q, sites, env)).items) results[it.site]?.push({ title: it.title || it.desc.slice(0, 120) || q, url: it.page || it.src, description: it.desc, properties: { url: it.src }, thumbnail: { src: it.src } });
         } catch (e) { errors.tavily = String(e.message || e); }
       } else {
         const gap = env.BRAVE_GAP_MS == null ? 1050 : +env.BRAVE_GAP_MS;

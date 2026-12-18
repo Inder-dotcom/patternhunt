@@ -738,6 +738,15 @@ test('launches: the product a launch page is about, then that product up close',
     assert.deepEqual(calls.map(c => c[0]), ['launches', 'web'], 'one product fits the ask: one search up close');
     assert.match(calls[1][1], /^rows ai /i);
     assert.deepEqual(items.map(i => [i.source, i.origin, i.launch]), [['Rows AI', 'Launch', 'Rows AI']]);
+    // Launch pages the search found count too, after the products with on-brief pictures.
+    calls.length = 0;
+    const real2 = globalThis.fetch;
+    globalThis.fetch = async url => (new URL(url).searchParams.get('group') === 'launches'
+      ? new Response(JSON.stringify({ items: [], pages: [{ url: 'https://theresanaiforthat.com/ai/sheetgo/', title: 'Sheetgo v1 - AI Tool For Spreadsheets - There\'s An AI For That' }, { url: 'https://www.producthunt.com/categories/spreadsheets', title: 'Best Spreadsheets in 2026 | Product Hunt' }] }))
+      : real2(url));
+    await dive.search({ intent: understand('ai column'), strictness: 'strict' });
+    assert.deepEqual(calls.map(c => c[1]), ['Sheetgo ai column'], 'a list page names no product');
+    globalThis.fetch = real2;
   } finally { globalThis.fetch = realFetch; if (saved == null) delete process.env.DESIGN_PROXY; else process.env.DESIGN_PROXY = saved; }
 });
 
