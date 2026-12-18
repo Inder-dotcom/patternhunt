@@ -427,6 +427,27 @@ test('are.na boards: README screenshots and filename titles', async () => {
   assert.equal(boardItem({ id: 3, class: 'Image', title: 'Raycast ⌘K', ...img }, c).title, 'Raycast ⌘K');
 });
 
+test('rank: "toggle" and "switch" said as verbs name no component', () => {
+  const I = understand('animated toggle switch');
+  const pr = title => ({ id: title, title, context: 'a/b', url: `https://github.com/a/b/pull/${title.length}`, media: { type: 'gif', src: `https://x/${title.length}.gif` }, sourceKey: 'github-pr' });
+  for (const t of ['Add option to toggle always showing collision shapes', 'fix: toggle full width', 'Add the ability to resize and toggle columns', 'Switch to the new API client']) assert.equal(rankScore(pr(t), I), null, t);
+  for (const t of ['Introduce visibility toggle on the outline panel', 'Add toggle button for texture preview overlay', 'Dark mode switch with a sun and moon', 'Animated toggle switch with spring physics', 'Checkbox, radio, and toggle icons']) assert.ok(rankScore(pr(t), I), t);
+});
+
+test('are.na boards: a board counts when its name is what it holds; its unnamed saves must look the part', async () => {
+  const { holds } = await import('../lib/live/arena.js');
+  assert.equal(holds('tools with little toggles'), 'tools');
+  assert.equal(holds('Toggles '), 'toggles');
+  assert.equal(holds('App / Onboarding (Active, Passive)'), 'onboarding');
+  assert.equal(holds('Empty State Design'), 'empty');
+  assert.equal(holds('UI'), null);
+  const save = { id: 'a', base: 70, score: 70, sourceKey: 'arena', boardOnly: true, media: { type: 'image' } };
+  assert.equal(withVision(save, { ui: 0.9, match: -1.4 }, 'strict'), null, 'a watercolour tool saved to "Toggles"');
+  assert.ok(withVision(save, { ui: 0.9, match: -0.4 }, 'strict'));
+  assert.ok(withVision({ ...save, boardOnly: false }, { ui: 0.9, match: -1.4 }, 'strict'), 'a save whose own title names the pattern');
+  assert.ok(withVision(save, { ui: 0.9, match: -1.4 }, 'explore'));
+});
+
 test('proxy: a second phrasing only when the first finds next to nothing', async () => {
   const { default: worker } = await import('../proxy/worker.js');
   const calls = [];
