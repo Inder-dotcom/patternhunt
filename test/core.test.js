@@ -910,6 +910,23 @@ test('rank: a pattern only the model named is shown in other words, never only i
   assert.ok(rankScore(productItem({ src: 'https://monzo.com/d.png', desc: 'The Monzo app\'s "Drunk mode" lets users set a spending limit to automatically freeze their card.', page: 'https://monzo.com/learn/money-safety/shop-safely', title: 'Shop safely' }, { ...pick, site: 'monzo.com', brand: 'Monzo', q: 'Monzo Card Lock' }), it));
 });
 
+test('read: craft words never name the pattern; one request per ask, however often it is read', async () => {
+  const { withBrief } = await import('../lib/intent.js');
+  const it = withBrief(understand('settings page for a dev tool that feels premium'), { pattern: 'premium settings page', also: ['premium settings', 'dev tool settings'], parser_ok: false, evidence: [], products: [] });
+  assert.ok(it.slots[0].terms.includes('settings page') && !it.slots[0].terms.some(t => t.includes('premium')));
+  const { readBrief } = await import('../lib/live/brief.js');
+  const real = globalThis.fetch, prev = process.env.DESIGN_PROXY;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; await new Promise(r => setTimeout(r, 20)); return new Response(JSON.stringify({ brief: { pattern: 'link preview' } }), { headers: { 'content-type': 'application/json' } }); };
+  process.env.DESIGN_PROXY = 'https://proxy.test';
+  try {
+    const i = understand('what linear shows when you paste a link');
+    const [a, b] = await Promise.all([readBrief('what linear shows when you paste a link', i), readBrief('What linear shows when you paste a link ', i)]);
+    assert.equal(a.pattern, 'link preview'); assert.equal(b.pattern, 'link preview');
+    assert.equal(calls, 1, 'the read started while typing is the one the search waits for');
+  } finally { globalThis.fetch = real; if (prev == null) delete process.env.DESIGN_PROXY; else process.env.DESIGN_PROXY = prev; }
+});
+
 test('engine: waits for the model\'s read (briefly) and hunts with it', async () => {
   const { runHunt } = await import('../lib/engine.js');
   const events = [], searched = [];

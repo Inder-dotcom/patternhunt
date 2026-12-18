@@ -2,7 +2,10 @@
 // worker.js so tests can load it without the worker.
 const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 export const BRIEF_MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast'];
-const BRIEF_SYSTEM = `You turn a designer's search into a precise brief for finding UI design inspiration: screenshots, GIFs and videos of real interfaces. Be exact: name the specific pattern asked for, never a broader one. Reply with one JSON object and nothing else.`;
+const BRIEF_SYSTEM = `You turn a designer's search into a precise brief for finding UI design inspiration: screenshots, GIFs and videos of real interfaces. Be exact: name the specific pattern asked for, never a broader one.
+Searches are often indirect: "how X handles Y when Z", "what happens after…", "something like X for Y", a product's name for a feature. Work out the interface moment meant, what is on screen at that moment (the menu that opens on a text selection, the preview a pasted link turns into), and name that, not the result it produces or the product in general.
+Words about craft or feel (premium, beautiful, clean, modern, minimal, polished, slick, world class, delightful, sleek) say how good it should be, never what it is: leave them out of the pattern and its names.
+Reply with one JSON object and nothing else.`;
 const BRIEF_SHAPE = `{
  "pattern": the exact interface pattern, screen, component or interaction wanted, as designers name it (2-5 words),
  "names": up to 6 short phrases (2-3 words) that a screenshot's title, caption or alt text would use for exactly this ("freeze card", "card freeze", "lock card"), never broader terms,
@@ -24,7 +27,11 @@ Parser read: "Checkout"
 
 Search: "cmd k search"
 Parser read: "Command palette"
-{"pattern":"command palette","names":["command palette","command menu","cmd k menu","quick switcher"],"where":"","show":"A centered search box over the app, listing the commands and pages that match what is typed.","evidence":["shortcut","commands","results","keyboard","overlay"],"parser_ok":true,"style":[],"surface":"app","motion":false,"component":true,"documented":true,"products":[{"brand":"Linear","site":"linear.app","feature":"command menu"},{"brand":"Raycast","site":"raycast.com","feature":"Raycast"},{"brand":"Superhuman","site":"superhuman.com","feature":"command palette"}],"search":"command palette ui"}`;
+{"pattern":"command palette","names":["command palette","command menu","cmd k menu","quick switcher"],"where":"","show":"A centered search box over the app, listing the commands and pages that match what is typed.","evidence":["shortcut","commands","results","keyboard","overlay"],"parser_ok":true,"style":[],"surface":"app","motion":false,"component":true,"documented":true,"products":[{"brand":"Linear","site":"linear.app","feature":"command menu"},{"brand":"Raycast","site":"raycast.com","feature":"Raycast"},{"brand":"Superhuman","site":"superhuman.com","feature":"command palette"}],"search":"command palette ui"}
+
+Search: "what linear shows when you paste a link"
+Parser read: "nothing it knows"
+{"pattern":"link preview","names":["link preview","link unfurl","pasted link preview","rich link"],"where":"issue editor","show":"A pasted URL in a text editor turned into a card or chip with the page's title, icon and status.","evidence":["url","pasted","title","favicon","chip","embed"],"parser_ok":false,"style":[],"surface":"app","motion":false,"component":true,"documented":true,"products":[{"brand":"Linear","site":"linear.app","feature":"link previews"},{"brand":"Notion","site":"notion.com","feature":"link mentions"},{"brand":"Slack","site":"slack.com","feature":"link unfurling"}],"search":"link preview unfurl ui"}`;
 
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const list = (v, n, len) => (Array.isArray(v) ? v : []).map(x => clean(x, len)).filter(Boolean).slice(0, n);

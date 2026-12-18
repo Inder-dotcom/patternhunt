@@ -190,11 +190,24 @@ function likePill() {
 }
 // Sources that spend a metered allowance wait for the visitor to ask for them.
 const waiting = () => S.sources.filter(s => s.lazy && s.enabled);
+// (The button stays the same element across renders: results and vision checks re-render many times a
+// second, and a click that starts on one button and ends on its replacement never fires.)
 function renderMore() {
   const w = waiting(), el = $('#after');
   const show = !S.busy && !!S.items.length && !!w.length && !!S.huntState;
-  el.replaceChildren(show || S.widening ? h('button', { class: 'btn wider', type: 'button', disabled: S.widening, onclick: wider },
-    S.widening ? 'Searching wider…' : `Search wider: ${w.map(s => s.name).join(' + ')}`) : '');
+  if (!show && !S.widening) { el.replaceChildren(); return; }
+  let b = el.querySelector('button.wider');
+  if (!b) { b = h('button', { class: 'btn wider', type: 'button', onclick: () => wider() }); el.replaceChildren(b); }
+  b.disabled = S.widening;
+  const text = S.widening ? 'Searching wider…' : `Search wider: ${w.map(s => s.name).join(' + ')}`;
+  if (b.textContent !== text) b.textContent = text;
+}
+/** Puts these nodes in el, keeping each child that is already the same (so a chip being clicked survives). */
+function patch(el, nodes) {
+  nodes = nodes.filter(n => n && typeof n === 'object');
+  const old = [...el.children];
+  nodes.forEach((n, i) => { const o = old[i]; if (o?.outerHTML === n.outerHTML) return; if (o) o.replaceWith(n); else el.append(n); });
+  old.slice(nodes.length).forEach(o => o.remove());
 }
 function renderFilters() {
   const live = S.items.filter(i => !i.broken);
@@ -253,7 +266,7 @@ function visionChip() {
     h('i'), 'Vision check', h('b', { text: `${done}/${total}` }), S.rejectedN ? h('span', { text: `${S.rejectedN} off-brief, hidden` }) : null);
 }
 function renderSources() {
-  $('#sources').replaceChildren(visionChip() || '', ...S.sources.map(s => {
+  patch($('#sources'), [visionChip(), ...S.sources.map(s => {
     const st = S.status[s.key] || {};
     const cls = !s.enabled ? 'off' : s.lazy && !st.state ? 'lazy' : st.state || '';
     const label = !s.enabled ? (s.needs === 'DESIGN_PROXY' ? 'not set up' : staticLib ? 'needs key' : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : s.lazy ? 'search now' : '';
@@ -265,7 +278,7 @@ function renderSources() {
       st.state === 'ok' ? h('b', { text: `${st.kept}/${st.found}` }) : null,
       st.ms ? `${(st.ms / 1000).toFixed(1)}s` : null,
       label ? h('span', { text: label.length > 40 ? label.slice(0, 40) + '…' : label }) : null);
-  }));
+  })]);
 }
 
 /* ---------- search ---------- */
@@ -469,6 +482,18 @@ $('#strict').addEventListener('click', e => {
 });
 function renderSize() { document.body.className = `size-${S.size}`; for (const b of $('#fSize').children) b.setAttribute('aria-pressed', String(b.dataset.v === S.size)); }
 $('#fSize').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.size = b.dataset.v; try { localStorage.setItem('ph.size', S.size); } catch {} renderSize(); });
+// Reading the ask starts on a pause in typing: by Enter, its read is usually already in hand.
+let aheadT = null, aheadQ = '';
+$('#q').addEventListener('input', e => {
+  clearTimeout(aheadT);
+  const q = e.target.value.trim();
+  if (q.length < 6 || !q.includes(' ') || q.toLowerCase() === aheadQ) return;
+  aheadT = setTimeout(async () => {
+    if (await MODE) return; // (the local server reads it itself)
+    const [lib] = await Promise.all([loadStatic(), CONFIG]);
+    aheadQ = q.toLowerCase(); lib.readAhead?.(q);
+  }, 700);
+});
 $('#fText').addEventListener('input', e => { S.f.text = e.target.value; render(); });
 $('#fMin').addEventListener('input', e => { S.f.min = +e.target.value; $('#fMinOut').textContent = e.target.value; render(); });
 $('#fSort').addEventListener('change', e => { S.f.sort = e.target.value; render(); });
