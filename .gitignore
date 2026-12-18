@@ -4,3 +4,4 @@ site/
 data/index.json
 .cache/
 data/vecs.bin
+.wrangler/
