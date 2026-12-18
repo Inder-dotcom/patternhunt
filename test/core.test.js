@@ -853,6 +853,9 @@ test('intent: the model\'s read replaces a wrong or missing parser read; style r
   assert.ok(card.reread);
   assert.deepEqual(card.must, []);
   assert.deepEqual(card.mods, ['mobile'], 'what the parser read as style or platform stays');
+  // The model calls the parser's read right, but its one pattern holds two of the parser's: the parser split it.
+  const split = withBrief(understand('mobile banking card freeze toggle'), { ...b, pattern: 'card freeze toggle', also: ['freeze card', 'lock card'], show: 'A toggle on a card\'s details page that freezes the card.', parser_ok: true });
+  assert.ok(split.reread && split.slots.length === 1 && split.slots[0].synthetic);
   // The parser was right: its pattern stays, the model's multi-word names widen it.
   const ok = withBrief(understand('command palette'), { ...b, pattern: 'command palette', also: ['action search bar', 'omnibox'], parser_ok: true, products: [] });
   assert.deepEqual(ok.slots[0].ids, ['command-palette']);
