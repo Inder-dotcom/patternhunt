@@ -4,7 +4,7 @@ Type a precise ask, get **the exact pattern at the craft bar**: real screens, sh
 
 !["ai patterns for suggestions in chat" on the live site](docs/screenshot.png)
 
-**Live:** https://inder-dotcom.github.io/patternhunt/
+**Live:** https://playgroundpage.github.io/patternhunt/
 
 ```
 npm start            # http://localhost:4173  (Node 20+, zero dependencies)
