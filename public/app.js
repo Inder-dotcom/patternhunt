@@ -1,3 +1,5 @@
+import { arrange } from './lib/feed.js';
+
 const $ = s => document.querySelector(s);
 const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -43,6 +45,8 @@ const loadRank = () => (rankLib ||= import('./lib/rank.js'));
 const S = {
   items: [], byId: new Map(), run: 0, plan: null, sources: [], status: {}, busy: false, es: null, startedAt: 0, doneInfo: null,
   q: '', huntStrict: 'strict', huntState: null, widening: false, like: null,
+  // Engineering results (PRs, repos, threads, open web): shown on demand; null = shown only when the design sources come up short.
+  showBuild: null, buildOpen: false, shownN: 0,
   strict: 'strict',
   f: { media: 'all', sources: new Set(), origins: new Set(), text: '', min: 0, sort: 'score' },
   size: 'm',
@@ -55,7 +59,7 @@ try { S.size = localStorage.getItem('ph.size') || 'm'; S.strict = localStorage.g
 const savePins = () => { try { localStorage.setItem('ph.pins', JSON.stringify(pins)); } catch {} renderBoardCount(); };
 
 /* ---------- masonry: row-span per card, order preserved ---------- */
-const grid = $('#grid');
+const grid = $('#grid'), grid2 = $('#grid2');
 const ROW = 4;
 const ro = new ResizeObserver(entries => {
   for (const e of entries) {
@@ -103,6 +107,8 @@ function mediaEl(it) {
     const i = h('img', { loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', alt: it.title || '' });
     i.addEventListener('load', () => {
       if (i.naturalWidth < 80 || (isPoster && i.naturalWidth === 120 && i.naturalHeight === 90)) return dropCard(it); // YouTube "missing" thumb
+      // (Its size counts in the order from the next re-render on: not now, so nothing jumps while scrolling.)
+      if (!isPoster) it.px = { w: i.naturalWidth, h: i.naturalHeight };
       ready();
     }, { once: true });
     i.addEventListener('error', () => dropCard(it), { once: true });
@@ -156,20 +162,51 @@ function visible() {
   return r.sort(by[f.sort] || by.score);
 }
 
-function render() {
+// The feed: design work first (mixed by source), engineering and the open web after it, folded away
+// unless the design sources came up short. ("More like this" is one list, by likeness.)
+function laidOut() {
   const v = visible();
-  const want = new Set(v.map(i => i.id));
-  for (const it of S.items) if (it.el && !want.has(it.id)) it.el.remove();
+  if (S.like) return { design: v, build: [] };
+  return arrange(v, { ranked: S.f.sort === 'score' });
+}
+const shownList = () => { const { design, build } = laidOut(); return S.buildOpen ? [...design, ...build] : design; };
+function place(el, list) {
   // Re-append in order; existing nodes move (videos keep playing state), new ones are created.
   const frag = document.createDocumentFragment();
-  for (const it of v) { it.el ||= cardEl(it); frag.append(it.el); }
-  grid.append(frag);
+  for (const it of list) { it.el ||= cardEl(it); frag.append(it.el); }
+  el.append(frag);
+}
+function render() {
+  const { design, build } = laidOut();
+  const open = S.buildOpen = !!build.length && (S.showBuild ?? (!S.busy && design.length < 8));
+  const want = new Set([...design, ...(open ? build : [])].map(i => i.id));
+  for (const it of S.items) if (it.el && !want.has(it.id)) it.el.remove();
+  place(grid, design);
+  place(grid2, open ? build : []);
+  renderBuildBar(build, open);
+  S.shownN = want.size;
   $('#empty').hidden = !!S.items.length || S.busy;
   renderMore();
   $('#toolbar').hidden = !S.items.length;
   $('#examples').hidden = !!S.items.length || S.busy;
   renderFilters();
-  renderStat(v.length);
+  renderStat(S.shownN);
+}
+// (One button across renders, as with Search wider: a click must start and end on the same element.)
+function renderBuildBar(build, open) {
+  const bar = $('#buildbar');
+  bar.hidden = !build.length;
+  if (!build.length) return;
+  let b = bar.querySelector('button');
+  if (!b) {
+    b = h('button', { class: 'btn', type: 'button', onclick: () => { S.showBuild = !S.buildOpen; render(); } });
+    bar.replaceChildren(h('div', {}, h('b', { text: 'From engineering & the open web' }), h('span', { class: 'sub' })), b);
+  }
+  const by = {};
+  for (const it of build) by[it.source] = (by[it.source] || 0) + 1;
+  bar.querySelector('.sub').textContent = `${Object.entries(by).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, n]) => `${k} ${n}`).join(' · ')}: on-brief, built by developers, rarely polished`;
+  b.textContent = open ? 'Hide' : `Show ${build.length}`;
+  b.setAttribute('aria-expanded', String(open));
 }
 
 function renderStat(n) {
@@ -299,13 +336,13 @@ function hunt(q) {
   history.replaceState(null, '', url);
   for (const it of S.items) it.el?.remove();
   S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null; S.reading = false;
-  S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.widerNote = ''; S.like = null;
+  S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.widerNote = ''; S.like = null; S.showBuild = null;
   S.vis?.stop(); S.vis = null; S.rejectedN = 0; S.visErr = null;
   const strictness = S.strict;
   S.f.sources.clear(); S.f.origins.clear(); S.f.text = ''; $('#fText').value = '';
   S.startedAt = Date.now();
   setBusy(true); render();
-  clearInterval(tick); tick = setInterval(() => renderStat(visible().length), 200);
+  clearInterval(tick); tick = setInterval(() => renderStat(S.shownN), 200);
   const on = {
     reading: () => { S.reading = true; renderBrief(); },
     plan: d => { S.plan = d; S.reading = false; renderBrief(); startVision(d, strictness, run); },
@@ -407,7 +444,7 @@ function openLb(it) {
   document.body.style.overflow = 'hidden';
 }
 function closeLb() { $('#lb').hidden = true; $('#lbMedia').replaceChildren(); document.body.style.overflow = ''; lbItem = null; }
-function stepLb(d) { const v = visible(); const i = v.indexOf(lbItem); if (i < 0) return; const n = v[(i + d + v.length) % v.length]; if (n) openLb(n); }
+function stepLb(d) { const v = shownList(); const i = v.indexOf(lbItem); if (i < 0) return; const n = v[(i + d + v.length) % v.length]; if (n) openLb(n); }
 function updateLbPin() { const b = $('#lbPin'); const on = !!(lbItem && pins[lbItem.id]); b.textContent = on ? 'Pinned' : 'Pin'; b.setAttribute('aria-pressed', String(on)); }
 $('#lbClose').onclick = closeLb;
 $('#lbPrev').onclick = () => stepLb(-1);

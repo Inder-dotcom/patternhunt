@@ -6,6 +6,7 @@ import { mediaFromUrl } from '../lib/http.js';
 import { parse as parseFeed } from '../lib/sources/feeds.js';
 import { media as redditMedia } from '../lib/sources/reddit.js';
 import { block as arenaBlock } from '../lib/sources/arena.js';
+import { arrange, mix, quality, tierOf, craftRepo } from '../lib/feed.js';
 
 const mk = (o) => ({ id: Math.random() + '', url: 'https://example.com/x', media: { type: 'gif', src: 'https://cdn.example.com/a.gif' }, sourceKey: 'arena', ...o });
 
@@ -425,6 +426,10 @@ test('are.na boards: README screenshots and filename titles', async () => {
   assert.equal(boardItem({ id: 1, class: 'Link', source: { url: 'https://github.com/a/b' }, ...img }, c), null);
   assert.equal(boardItem({ id: 2, class: 'Image', title: 'command-menu.gif?new=true', ...img }, c).title, 'Command Palette');
   assert.equal(boardItem({ id: 3, class: 'Image', title: 'Raycast ⌘K', ...img }, c).title, 'Raycast ⌘K');
+  // A saved page is its screenshot; a saved Dribbble shot is the shot.
+  assert.equal(boardItem({ id: 4, class: 'Link', title: 'Linear', source: { url: 'https://linear.app/' }, ...img }, c).pageShot, true);
+  assert.equal(boardItem({ id: 5, class: 'Link', title: 'Palette', source: { url: 'https://dribbble.com/shots/1-palette' }, ...img }, c).pageShot, false);
+  assert.equal(boardItem({ id: 6, class: 'Image', title: 'Raycast', ...img }, c).pageShot, false);
 });
 
 test('rank: "toggle" and "switch" said as verbs name no component', () => {
@@ -978,4 +983,44 @@ test('engine: waits for the model\'s read (briefly) and hunts with it', async ()
   searched.length = 0;
   await runHunt('latest ai video editor', 'strict', [src], () => {}, { brief: () => new Promise(() => {}), briefTimeout: 50 });
   assert.notEqual(searched[0], 'ai video editor');
+});
+
+test('feed: design work leads, engineering after it, mixed by source', () => {
+  const it = (id, sourceKey, source, score, extra = {}) => ({ id, sourceKey, source, score, url: `https://x/${id}`, media: { type: 'image' }, ...extra });
+  assert.equal(tierOf({ sourceKey: 'library' }), 'design');
+  assert.equal(tierOf({ sourceKey: 'github-pr' }), 'build');
+  assert.equal(tierOf({ sourceKey: 'web' }), 'build');
+  assert.equal(tierOf({ sourceKey: 'web', url: 'https://dribbble.com/shots/1-card' }), 'design');
+  assert.equal(tierOf({ sourceKey: 'web', url: 'https://notdribbble.com/x' }), 'build');
+  assert.equal(tierOf({ sourceKey: 'youtube', official: true }), 'design');
+  assert.ok(craftRepo({ context: 'zed-industries/zed' }) && !craftRepo({ context: 'someone/todo-app' }));
+  // A high-scoring PR still sits after every design result.
+  const list = [it('pr', 'github-pr', 'GitHub PR', 95, { context: 'someone/app' }), it('d1', 'platform', 'Dribbble', 60), it('w', 'web', 'Open web', 90)];
+  const { design, build } = arrange(list);
+  assert.deepEqual(design.map(x => x.id), ['d1']);
+  assert.deepEqual(build.map(x => x.id), ['pr', 'w']);
+  // Design-led teams' PRs first in the engineering section.
+  const b2 = arrange([it('a', 'github-pr', 'GitHub PR', 70, { context: 'someone/app' }), it('z', 'github-pr', 'GitHub PR', 66, { context: 'zed-industries/zed' })]).build;
+  assert.equal(b2[0].id, 'z');
+  // Six Mobbin screens a point apart don't bury a Dribbble shot five points down.
+  const runs = [...[90, 89, 88, 87, 86, 85].map((s, k) => it(`m${k}`, 'library', 'Mobbin', s)), it('dr', 'platform', 'Dribbble', 84)];
+  const order = mix(runs).map(x => x.id);
+  assert.ok(order.indexOf('dr') <= 2, order.join(' '));
+  assert.equal(order[0], 'm0');
+  // Other orders (newest, popular) are kept within each part.
+  assert.deepEqual(arrange(list, { ranked: false }).build.map(x => x.id), ['pr', 'w']);
+});
+
+test('feed: thumbnails and page strips sink, videos are not judged by their poster', () => {
+  assert.equal(quality({ media: { type: 'image' }, px: { w: 1600, h: 1200 } }), 0);
+  assert.equal(quality({ media: { type: 'image' }, px: { w: 320, h: 240 } }), -12);
+  assert.equal(quality({ media: { type: 'image' }, px: { w: 640, h: 480 } }), -5);
+  assert.equal(quality({ media: { type: 'image' }, px: { w: 1200, h: 5000 } }), -6);
+  assert.equal(quality({ media: { type: 'gif' }, px: { w: 400, h: 300 } }), 0);
+  assert.equal(quality({ media: { type: 'embed' }, px: { w: 120, h: 90 } }), 0);
+  assert.equal(quality({ media: { type: 'image' } }), 0);
+  assert.equal(quality({ media: { type: 'image' }, pageShot: true, px: { w: 1600, h: 1000 } }), -10);
+  const big = { id: 'big', sourceKey: 'platform', source: 'Dribbble', score: 70, media: { type: 'image' }, px: { w: 1600, h: 1200 } };
+  const tiny = { id: 'tiny', sourceKey: 'board', source: 'Pinterest', score: 76, media: { type: 'image' }, px: { w: 236, h: 300 } };
+  assert.equal(arrange([tiny, big]).design[0].id, 'big');
 });

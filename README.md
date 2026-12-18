@@ -64,7 +64,13 @@ Every search is live. Nothing comes from a pre-built library.
    - The vision check chip shows its progress, and a highlighted score means the image has been checked.
    - Images reach the model through the wsrv.nl resizer, or directly from hosts that allow it.
    - Cards load the largest size the source serves: Pinterest 736px instead of 236px thumbnails, Dribbble 1024px instead of 400px previews, and Behance 1400px modules. Dribbble opens at 1600px in the viewer.
-   - A zero-shot "craft" score was tested on 79 live images and not used. It preferred mobile mockup trios to real shipped desktop screens, so source curation stays the quality signal.
+   - A zero-shot "craft" score was tested on 79 live images and not used. It preferred mobile mockup trios to real shipped desktop screens, so source curation stays the quality signal. A second test (91 live images, three prompt sets: "polished UI design" against "developer's screenshot") told design sources from GitHub barely better than chance (AUC 0.51–0.62).
+5. **Lay out the feed** (`lib/feed.js`). The feed is for designers, so design work leads and engineering follows:
+   - **Design work first:** screen libraries, award galleries, product pages and official demos, Dribbble and Behance, Pinterest, Savee, Cosmos and Are.na boards, kits, motion showcases and launches. A find on the open web counts as design work when it lives on a design site (a Dribbble shot, a Figma Community file).
+   - **Engineering and the open web after it, folded:** GitHub PR screenshots, READMEs, threads and other web pages sit under a "From engineering & the open web" bar. They are hidden until asked for, unless the design sources found fewer than 8 results. Among them, PRs from design-led product teams (Zed, PostHog, Cal.com, Excalidraw, tldraw, Bluesky, Signal and others) come first.
+   - **No runs:** among the next 12 by score, the pick is the best after −6 for each of the last 5 results from the same site, product or repository, and −8 if its page was among the last 12. Six Mobbin screens in a row give way to the Dribbble shot a few points down.
+   - **Pictures that hold up:** images whose longest side is under 480px sort 12 points lower (under 760px, 5 lower), as do page-long strips (−6) and Are.na saves of web links, whose picture is a screenshot of the page (−10). Sizes count from the next re-render after an image loads, so nothing jumps while scrolling. Videos aren't judged by their poster.
+   - Sorting by newest or most popular keeps the two parts and their own order. More like this is one list, by likeness.
 
 The vision prompts are pre-encoded in `public/vision-prompts.json`. Run `node scripts/prompts.mjs` after editing the taxonomy.
 

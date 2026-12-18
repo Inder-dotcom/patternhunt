@@ -176,3 +176,8 @@ dialog label{display:block;font-weight:600;font-size:14px;margin-top:14px}
 dialog input{display:block;width:100%;margin-top:5px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:15px}
 dialog .row{display:flex;gap:8px;margin-top:18px}
 .score.seen{color:var(--acc)}
+.buildbar{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid var(--line);margin:8px 0 14px;padding:16px 0 0}
+.buildbar[hidden]{display:none}
+.buildbar b{display:block;font-size:14px;font-weight:600}
+.buildbar .sub{display:block;color:var(--mute);font-size:13px}
+.buildbar .btn{white-space:nowrap}
