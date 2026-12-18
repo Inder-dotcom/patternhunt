@@ -8,8 +8,13 @@
 //   flagship   the products known for their craft (Linear, Notion, Airtable, Attio, Raycast…): their own
 //              pages show the pattern as shipped, at the bar set by their teams
 //   web        anywhere (stock-photo sites excluded)
+//   products   a feature as shipped, on the product's own pages: the site names the products known for the
+//              pattern (?sites=notion.com,airtable.com…) and each page's pictures come with their alt text and
+//              the heading and words around them, what the page itself says each one shows
 //
 //   GET /web?q=onboarding+ui&group=boards[&alt=…]  → { q, group, items: [{ src, desc, site, page, title }] }
+//   GET /web?q=ai+autofill+column&group=products&sites=notion.com,airtable.com
+//       → { q, group, sites, pages, items: [{ src, desc, alt, heading, near, site, page, title }] }
 //   (alt: a second phrasing, tried only when the first finds next to nothing: search is literal.)
 //   GET /design?q=…&sites=dribbble.com,…   → the earlier per-site shape, still served
 //
@@ -31,8 +36,11 @@ const GROUPS = {
   web: [],
 };
 const SITES = new Set(Object.values(GROUPS).flat());
+const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 // Never useful as interface inspiration: stock photography and template marketplaces.
 const EXCLUDE = ['shutterstock.com', 'istockphoto.com', 'gettyimages.com', 'alamy.com', 'dreamstime.com', 'depositphotos.com', '123rf.com', 'vecteezy.com', 'freepik.com', 'stock.adobe.com', 'canva.com', 'themeforest.net', 'envato.com', 'creativemarket.com', 'pngtree.com', 'pngwing.com'];
+import { pageImages } from './pages.js';
+
 const TAVILY_DEFAULT = 'https://api.tavily.com/search';
 const BRAVE_DEFAULT = 'https://api.search.brave.com/res/v1/images/search';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -66,15 +74,16 @@ function overlap(a, b) {
   return n / Math.min(A.size, B.size);
 }
 
-/** One Tavily search over a group: its images (with descriptions), each tied to the page it most likely came from. */
-async function tavily(q, sites, env, anyHost = false) {
-  const body = { query: q, search_depth: 'basic', max_results: 20, include_images: true, include_image_descriptions: true };
-  if (sites.length) body.include_domains = sites; else body.exclude_domains = EXCLUDE;
+async function tavilyCall(body, env) {
   const r = await fetch(env.TAVILY_URL || TAVILY_DEFAULT, {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.TAVILY_API_KEY}` }, body: JSON.stringify(body),
   });
   if (!r.ok) throw new Error(`tavily ${r.status}`);
-  const d = await r.json();
+  return r.json();
+}
+
+/** The search's own pictures (described for the search), each tied to the page it most likely came from. */
+function searchImages(d, sites, anyHost) {
   const pages = (d.results || []).map(p => ({ url: p.url, title: p.title || '', text: `${p.title || ''} ${String(p.content || '').slice(0, 400)}`, site: siteOf(p.url, sites) }));
   const out = [];
   for (const im of d.images || []) {
@@ -89,6 +98,30 @@ async function tavily(q, sites, env, anyHost = false) {
     out.push({ src, desc, site, page: page?.url || null, title: page?.title || '' });
   }
   return out;
+}
+
+/** One Tavily search over a group: its images (with descriptions), each tied to the page it most likely came from. */
+async function tavily(q, sites, env, anyHost = false) {
+  const body = { query: q, search_depth: 'basic', max_results: 20, include_images: true, include_image_descriptions: true };
+  if (sites.length) body.include_domains = sites; else body.exclude_domains = EXCLUDE;
+  return searchImages(await tavilyCall(body, env), sites, anyHost);
+}
+
+/** A feature on the products' own pages: every page's pictures with the page's own words, then the search's described ones. */
+async function products(q, sites, env) {
+  const body = { query: q, search_depth: 'basic', max_results: 10, include_images: true, include_image_descriptions: true, include_raw_content: 'markdown', include_domains: sites };
+  const d = await tavilyCall(body, env);
+  const out = [], seen = new Set(), key = u => u.split(/[?#]/)[0];
+  for (const p of d.results || []) {
+    let n = 0;
+    for (const im of pageImages(p.raw_content, p.url)) {
+      if (n >= 8 || seen.has(key(im.src))) continue;
+      seen.add(key(im.src)); n++;
+      out.push({ ...im, desc: '', site: siteOf(p.url, sites), page: p.url, title: p.title || '' });
+    }
+  }
+  for (const im of searchImages(d, sites, true)) if (!seen.has(key(im.src))) { seen.add(key(im.src)); out.push(im); }
+  return { items: out.slice(0, 60), pages: (d.results || []).length };
 }
 
 /** Brave image search, one call per site, paced for its one-request-a-second limit. */
@@ -128,13 +161,18 @@ export default {
     if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);
     const web = url.pathname === '/web';
     const group = url.searchParams.get('group') || 'web';
-    if (web && !(group in GROUPS)) return json({ error: 'unknown group' }, 400, cors.headers);
-    const sites = web ? GROUPS[group] : [...new Set((url.searchParams.get('sites') || 'dribbble.com,behance.net').split(','))].filter(s => SITES.has(s)).sort().slice(0, 3);
+    const product = web && group === 'products';
+    if (web && !product && !(group in GROUPS)) return json({ error: 'unknown group' }, 400, cors.headers);
+    // Product domains the site chose for the pattern (any well-formed domain but stock and template sites, six at most).
+    const chosen = [...new Set((url.searchParams.get('sites') || '').toLowerCase().split(',').map(x => x.trim().replace(/^www\./, '')))]
+      .filter(x => DOMAIN.test(x) && !EXCLUDE.includes(x)).sort().slice(0, 6);
+    if (product && !chosen.length) return json({ error: 'bad request' }, 400, cors.headers);
+    const sites = product ? chosen : web ? GROUPS[group] : [...new Set((url.searchParams.get('sites') || 'dribbble.com,behance.net').split(','))].filter(s => SITES.has(s)).sort().slice(0, 3);
     if (!web && !sites.length) return json({ error: 'bad request' }, 400, cors.headers);
 
     // One cache entry per question, shared by every visitor.
     const alt = (url.searchParams.get('alt') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
-    const key = new Request(`https://cache.patternhunt${url.pathname}?q=${encodeURIComponent(q)}&alt=${encodeURIComponent(alt)}&${web ? `group=${group}` : `sites=${sites.join(',')}`}&v=2`);
+    const key = new Request(`https://cache.patternhunt${url.pathname}?q=${encodeURIComponent(q)}&alt=${encodeURIComponent(alt)}&${web ? `group=${group}` : ''}${product || !web ? `&sites=${sites.join(',')}` : ''}&v=2`);
     const cache = caches.default;
     const hit = await cache.match(key);
     if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
@@ -144,6 +182,12 @@ export default {
     if (web) {
       if (!env.TAVILY_API_KEY) return json({ error: 'site groups need TAVILY_API_KEY' }, 503, cors.headers);
       try {
+        if (product) {
+          const { items, pages } = await products(q, sites, env);
+          body = { q, group, sites, pages, items };
+          ctx.waitUntil(cache.put(key, json(body, 200, {}, 43200)));
+          return json(body, 200, cors.headers);
+        }
         const anyHost = group === 'flagship';
         let items = await tavily(q, sites, env, anyHost), used = q;
         if (items.length < 2 && alt && alt !== q && await spend(env, cache)) { const more = await tavily(alt, sites, env, anyHost); if (more.length > items.length) { items = more; used = alt; } }
