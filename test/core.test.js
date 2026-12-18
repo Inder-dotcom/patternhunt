@@ -931,8 +931,10 @@ test('intent: the model\'s read replaces a wrong or missing parser read; style r
   const { shippedFor, isWebAsk } = await import('../lib/live/web.js');
   const b = { pattern: 'AI video editor', also: ['AI video editing', 'text-based video editing'], show: 'A video editing app with a timeline of clips and a preview player.', evidence: ['timeline', 'clips', 'preview', 'tracks', 'captions'], parser_ok: false, style: [], surface: 'app', motion: false, component: false,
     products: [{ brand: 'Descript', site: 'descript.com', feature: 'AI video editing' }, { brand: 'Runway', site: 'runwayml.com', feature: 'video editor' }], search: 'ai video editor ui' };
-  const parser = understand('latest ai video editor launches');
-  assert.deepEqual(parser.slots.map(s => s.ids), [['code-editor']], 'the parser alone reads a code editor');
+  const alone = understand('latest ai video editor launches');
+  assert.deepEqual([alone.slots.map(s => s.ids), alone.domain], [[['video-editor']], 0], 'the parser reads it alone now: a video editor, in AI products');
+  const parser = understand('latest ai video text based editor launches');
+  assert.deepEqual(parser.slots.map(s => s.ids), [['ai-video-gen']], 'the parser alone reads video generation');
   const it = withBrief(parser, b);
   assert.deepEqual(it.slots.map(s => [s.ids, s.synthetic]), [[[], true]]);
   assert.ok(it.fresh && it.reread);
@@ -1041,13 +1043,13 @@ test('engine: waits for the model\'s read (briefly) and hunts with it', async ()
   const events = [], searched = [];
   const src = { key: 's', name: 'S', enabled: () => true, search: async plan => { searched.push(plan.intent.slots[0]?.said); return []; } };
   const b = { pattern: 'AI video editor', also: [], show: '', evidence: [], parser_ok: false, style: [], surface: 'app', products: [], search: '' };
-  await runHunt('latest ai video editor', 'strict', [src], (ev, d) => events.push([ev, d]), { brief: async () => b });
+  await runHunt('latest video cutter with ai', 'strict', [src], (ev, d) => events.push([ev, d]), { brief: async () => b });
   assert.deepEqual(events.slice(0, 2).map(e => e[0]), ['reading', 'plan']);
   assert.equal(events[1][1].slots[0].names[0], 'AI video editor');
   assert.deepEqual(searched, ['ai video editor']);
   // No answer in time: the parser's read.
   searched.length = 0;
-  await runHunt('latest ai video editor', 'strict', [src], () => {}, { brief: () => new Promise(() => {}), briefTimeout: 50 });
+  await runHunt('latest video cutter with ai', 'strict', [src], () => {}, { brief: () => new Promise(() => {}), briefTimeout: 50 });
   assert.notEqual(searched[0], 'ai video editor');
 });
 
@@ -1184,4 +1186,112 @@ test('feed: shipped work by teams known for their craft leads among equals', asy
   assert.equal(tasteOf({ desc: 'A cursor hovers over a button.' }), false);
   const a = mk({ id: 'a', score: 80, source: 'Are.na', title: 'AI Chat' }), b = mk({ id: 'b', score: 78, source: 'Notion', sourceKey: 'flagship', title: 'Notion AI chat' });
   assert.deepEqual(arrange([a, b]).design.map(x => x.id), ['b', 'a']);
+});
+
+test('enterprise and agentic asks: one exact pattern each, the pieces it holds folded in', async () => {
+  const heads = q => understand(q).slots.filter(s => s.role !== 'in').map(s => s.ids.join('+'));
+  assert.deepEqual(heads('multi-agent orchestration canvas'), ['ai-builder'], 'the canvas is the builder\'s');
+  assert.deepEqual(heads('gantt chart timeline'), ['gantt'], 'not a chart, a feed and a project app');
+  assert.deepEqual(heads('incident management timeline'), ['incident']);
+  assert.deepEqual(heads('knowledge graph explorer'), ['graph-explorer'], '"graph" alone is too loose to be a chart');
+  assert.deepEqual(heads('admin console user management'), ['permissions'], '"console" is not a terminal here');
+  assert.deepEqual(heads('human in the loop review queue'), ['ai-approval']);
+  assert.deepEqual(heads('ai video generation editor'), ['ai-video-gen'], 'not a code editor');
+  assert.deepEqual(understand('ai agent activity log').must, [], 'nothing of the ask left over');
+  // Loose words map an ask but never prove a result: "timeline", "console", "graph".
+  for (const [q, id, w] of [['timeline', 'timeline', 'timeline'], ['console', 'terminal', 'console'], ['graph', 'chart', 'graph']]) {
+    const s = understand(q).slots[0];
+    assert.deepEqual([s.ids[0], s.terms.includes(w)], [id, false], q);
+  }
+  // Every new pattern is searchable on product pages and has a picture prompt.
+  const prompts = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../public/vision-prompts.json', import.meta.url), 'utf8'));
+  const TAX = (await import('../lib/taxonomy.js')).default;
+  for (const p of TAX.patterns) assert.ok(prompts.labels[p.id], `${p.id} has a vision prompt`);
+  for (const id of ['ai-builder', 'ai-trace', 'ai-explain', 'ai-research', 'ai-video-gen', 'ai-evals']) assert.ok(TAX.groups[0].of.includes(id), `${id} is in the AI family`);
+});
+
+test('a look to follow: "palantir style", "like linear" lead the shipped picks and lift results, never required', async () => {
+  const { productsFor } = await import('../lib/intent.js');
+  const { shippedFor } = await import('../lib/live/web.js');
+  const p = understand('palantir style dense dashboard');
+  assert.deepEqual([p.slots.map(s => s.ids[0]), p.must, p.style], [['dashboard'], [], ['palantir']]);
+  assert.equal(shippedFor(p)[0].site, 'palantir.com', 'the maker\'s own pages first');
+  assert.match(publicIntent(p).looking, /in the style of Palantir\.$/);
+  assert.deepEqual(publicIntent(p).style, ['Palantir']);
+  assert.equal(productsFor(understand('dashboards like linear'))[0].site, 'linear.app');
+  assert.equal(productsFor(understand('inspired by vercel deployments page'))[0].brand, 'Vercel');
+  // A maker with no page for the pattern: its own site, searched for it (a page pattern: the maker's site, not its guide).
+  assert.deepEqual(productsFor(understand('landing page in the style of apple'))[0], { site: 'apple.com', brand: 'Apple', feature: 'landing page hero' });
+  assert.equal(productsFor(understand('apple style toggle'))[0].site, 'developer.apple.com');
+  // An aesthetic is not a maker: it stays required.
+  assert.deepEqual(understand('brutalist style landing page').must, ['brutalist']);
+  // A model's product named as the look: the family's own pattern.
+  assert.deepEqual(understand('chatgpt style chat interface').slots.map(s => s.ids), [['ai-chat']]);
+  // Ranked: the look's maker lifts a result; its absence costs nothing.
+  const item = (id, title, url) => ({ id, title, url, context: '', media: { type: 'image', src: `${url}/a.png` }, sourceKey: 'web', pop: 0.5 });
+  const a = rankScore(item('a', 'Palantir Foundry operations dashboard', 'https://palantir.com/x'), p), b = rankScore(item('b', 'Operations dashboard', 'https://example.com/x'), p);
+  assert.ok(a && b && a.score > b.score && b.score === rankScore(item('b', 'Operations dashboard', 'https://example.com/x'), understand('dense dashboard')).score);
+});
+
+test('pattern guide: every pattern has three marks of great work and its states, each a search that keeps the pattern', async () => {
+  const { GUIDE, guideFor, stateQuery } = await import('../lib/guide.js');
+  const TAX = (await import('../lib/taxonomy.js')).default;
+  for (const p of TAX.patterns) {
+    const G = GUIDE[p.id];
+    assert.ok(G && G.great.length === 3 && G.states.length >= 4, `${p.id} has a guide`);
+    const ask = (p.design || p.name).toLowerCase(), base = new Set(understand(ask).slots.flatMap(s => s.ids));
+    for (const st of G.states) {
+      const ids = understand(stateQuery(ask, st)).slots.flatMap(s => s.ids);
+      assert.ok(ids.some(id => base.has(id)), `"${stateQuery(ask, st)}" still reads as ${p.id}`);
+    }
+  }
+  assert.equal(Object.keys(GUIDE).length, TAX.patterns.length, 'no guide for a pattern that is gone');
+  // The ask's first one-pattern head; none for a family ask.
+  assert.equal(guideFor(publicIntent(understand('ai chat interface'))).id, 'ai-chat');
+  assert.equal(guideFor(publicIntent(understand('empty states for dashboards'))).id, 'empty-state');
+  assert.equal(guideFor(publicIntent(understand('ai patterns'))), null);
+  assert.equal(stateQuery('ai chat interface', 'empty state'), 'ai chat interface empty state');
+  assert.equal(stateQuery('ai chat empty state', 'empty state'), 'ai chat empty state', 'a state the ask already says is not said twice');
+});
+
+test('home collections: every ask reads as an exact pattern, with nothing left over to require', async () => {
+  const { COLLECTIONS } = await import('../lib/collections.js');
+  assert.ok(COLLECTIONS.length >= 6);
+  for (const c of COLLECTIONS) {
+    assert.ok(c.name && c.note && c.asks.length >= 5, c.name);
+    for (const a of c.asks) {
+      const it = understand(a);
+      assert.ok(it.slots.some(s => s.role !== 'in' && !s.group), `"${a}" names a pattern`);
+      assert.deepEqual(it.must, [], `"${a}" requires no stray word`);
+    }
+  }
+});
+
+test('defined by: the design systems\' own pages for the pattern, one per system, passed on with the source\'s status', async () => {
+  const { refsOf } = await import('../lib/live/web.js');
+  const head = understand('data table with filters').slots.find(s => s.role !== 'in');
+  const refs = refsOf([
+    { url: 'https://carbondesignsystem.com/components/data-table/usage/', title: 'Data table – Carbon Design System' },
+    { url: 'https://carbondesignsystem.com/components/data-table/style/', title: 'Data table style – Carbon Design System' },
+    { url: 'https://m3.material.io/components/buttons', title: 'Buttons – Material Design 3' },
+    { url: 'http://cloudscape.design/components/table/', title: 'Table - Cloudscape' },
+    { url: 'https://learn.microsoft.com/en-us/windows/apps/design/controls/data-table', title: 'Data table' },
+    { url: 'https://example.com/table', title: 'Data table' },
+    // A company's wider site: its marketplace and its tutorials are not its design guidance.
+    { url: 'https://marketplace.microsoft.com/en-us/product/saas/x.data-table', title: 'Data Table Pro | Microsoft Marketplace' },
+    { url: 'https://learn.microsoft.com/en-us/azure/developer/javascript/data-table-tutorial', title: 'Build a data table with LangChain.js' },
+  ], head);
+  assert.deepEqual(refs.map(r => r.name), ['IBM Carbon', 'Microsoft Learn'], 'named pages only, https only, known systems only, one each');
+  const { runHunt } = await import('../lib/engine.js');
+  const shot = { id: 's', title: 'Data table with filters', url: 'https://carbondesignsystem.com/x', media: { type: 'image', src: 'https://carbondesignsystem.com/x.png' }, sourceKey: 'system', source: 'IBM Carbon', native: true };
+  const src = { key: 'systems', name: 'Systems', enabled: () => true, search: async () => Object.assign([shot], { refs }) };
+  const ev = [];
+  await runHunt('data table with filters', 'strict', [src], (e, d) => ev.push([e, d]));
+  assert.deepEqual(ev.find(([e, d]) => e === 'status' && d.state === 'ok')[1].refs.map(r => r.name), ['IBM Carbon', 'Microsoft Learn']);
+});
+
+test('intent: "real-time" says how, not what; a time picker is a date picker', () => {
+  for (const a of ['real-time dashboard', 'realtime dashboard', 'real time chat']) assert.deepEqual(understand(a).must, [], a);
+  assert.deepEqual(understand('time picker').slots.map(s => s.ids), [['date-picker']]);
+  assert.deepEqual(understand('real time monitoring').slots.map(s => s.ids), [['ops-console']]);
 });

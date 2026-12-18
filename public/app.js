@@ -1,4 +1,5 @@
 import { arrange } from './lib/feed.js';
+import { COLLECTIONS } from './lib/collections.js';
 
 const $ = s => document.querySelector(s);
 const h = (tag, props = {}, ...kids) => {
@@ -10,21 +11,11 @@ const h = (tag, props = {}, ...kids) => {
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const k of kids.flat()) if (k != null) el.append(k);
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k);
   return el;
 };
 const safe = u => (/^https?:\/\//i.test(u || '') ? u : null);
 const MEDIA_LBL = { video: 'VIDEO', embed: 'VIDEO', gif: 'GIF', image: 'IMAGE' };
-const EXAMPLES = [
-  'command palette',
-  'ai patterns for suggestions in chat',
-  'ai patterns for ai processing',
-  'fintech mobile onboarding',
-  'saas pricing page',
-  'empty states for dashboards',
-  'agent progress and human-in-the-loop approval',
-];
-
 // Keys entered in the hosted build (no server) live in this browser only.
 let keys = {};
 try { keys = JSON.parse(localStorage.getItem('ph.keys') || '{}') || {}; } catch {}
@@ -41,6 +32,9 @@ const loadStatic = () => (staticLib ||= import('./lib/static.js'));
 let visionLib = null, rankLib = null;
 const loadVision = () => (visionLib ||= import('./vision.js'));
 const loadRank = () => (rankLib ||= import('./lib/rank.js'));
+// The pattern guide (what great looks like, the states to collect): loaded once a hunt has a pattern.
+let guideLib = null;
+const loadGuide = () => (guideLib ||= import('./lib/guide.js'));
 // The feedback loop (feedback.js): what designers do with results, and the results their check verified,
 // sent anonymously to the site's index. Loaded off the critical path; nothing waits for it.
 let fbLib = null, FB = null;
@@ -62,12 +56,16 @@ const S = {
   // Image search: the visitor's picture (its vector, a thumbnail) that results are ranked by likeness to.
   probe: null,
   size: 'm',
+  // The ask's pattern guide, and the design systems' own pages for it ("Defined by").
+  guide: null, stateQ: null, refs: [], notes: true,
+  // The sources' chips and the less-used filters, folded away until asked for.
+  srcOpen: false, moreOpen: false,
 };
 // ?debug exposes the hunt's state to the console (each result's text score, vision check, why hidden).
 if (new URLSearchParams(location.search).has('debug')) window.__ph = S;
 let pins = {};
 try { pins = JSON.parse(localStorage.getItem('ph.pins') || '{}') || {}; } catch {}
-try { S.size = localStorage.getItem('ph.size') || 'm'; S.strict = localStorage.getItem('ph.strict') || 'strict'; } catch {}
+try { S.size = localStorage.getItem('ph.size') || 'm'; S.strict = localStorage.getItem('ph.strict') || 'strict'; const n = localStorage.getItem('ph.notes'); S.notes = n ? n !== 'off' : !matchMedia('(max-width: 640px)').matches; } catch {}
 const savePins = () => { try { localStorage.setItem('ph.pins', JSON.stringify(pins)); } catch {} renderBoardCount(); };
 
 /* ---------- masonry: row-span per card, order preserved ---------- */
@@ -225,10 +223,10 @@ function render() {
   renderBuildBar(build, open);
   S.shownN = want.size;
   if (S.plan?.products?.length) briefSoon(); // (the products' counts follow what's shown)
-  $('#empty').hidden = !!S.items.length || S.busy;
+  $('#home').hidden = !!S.q || !!S.boardView || !!S.items.length || S.busy;
+  renderEmpty(want.size);
   renderMore();
   $('#toolbar').hidden = !S.items.length;
-  $('#examples').hidden = !!S.items.length || S.busy;
   renderFilters();
   renderStat(S.shownN);
 }
@@ -247,6 +245,33 @@ function renderBuildBar(build, open) {
   bar.querySelector('.sub').textContent = `${Object.entries(by).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, n]) => `${k} ${n}`).join(' · ')}: on-brief, built by developers, rarely polished`;
   b.textContent = open ? 'Hide' : `Show ${build.length}`;
   b.setAttribute('aria-expanded', String(open));
+}
+
+// Nothing to show: either nothing passed the bar (say so, and offer the next search) or the filters hide it all.
+function renderEmpty(n) {
+  const el = $('#empty'), live = S.items.filter(i => !i.broken && !i.rejected && !i.dupOf);
+  const state = !S.q || S.boardView || n || S.busy || S.widening ? '' : live.length ? (live.some(i => !waits(i)) ? 'filtered' : '') : 'none';
+  el.hidden = !state;
+  const key = `${state}|${S.q}|${S.huntStrict}`;
+  if (!state || el.dataset.k === key) return;
+  el.dataset.k = key;
+  if (state === 'filtered') {
+    el.replaceChildren(h('h2', { text: 'Nothing here matches these filters' }), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', text: 'Clear filters', onclick: clearFilters })));
+    return;
+  }
+  const near = (S.plan?.refine || []).filter(r => r.kind === 'near').slice(0, 4);
+  el.replaceChildren(
+    h('h2', { text: `Nothing passed the bar for “${S.q}”` }),
+    h('p', { text: S.huntStrict === 'strict' ? 'Strict holds every result to the whole ask. Balanced asks for half of its words, and a neighbouring pattern may hold what you are after.' : 'Nothing found shows this pattern yet. A neighbouring pattern may hold what you are after.' }),
+    h('div', { class: 'row' },
+      S.huntStrict === 'strict' ? h('button', { class: 'btn primary', type: 'button', text: 'Try Balanced', onclick: () => { S.strict = 'balanced'; try { localStorage.setItem('ph.strict', S.strict); } catch {} renderStrict(); hunt(S.q); } }) : null,
+      near.map(r => h('button', { class: 'btn', type: 'button', text: r.text, onclick: () => { sig('refine', null, { kind: r.kind, text: r.text }); hunt(r.q); } }))));
+}
+function clearFilters() {
+  Object.assign(S.f, { media: 'all', text: '', min: 0, theme: null, color: null, format: null, motion: false });
+  S.f.sources.clear(); S.f.origins.clear();
+  $('#fText').value = ''; $('#fMin').value = '0'; $('#fMinOut').textContent = '0';
+  render(); renderBrief();
 }
 
 function renderStat(n) {
@@ -305,6 +330,15 @@ function renderFilters() {
   $('#fSource').replaceChildren(...Object.entries(srcCount).sort((a, b) => b[1] - a[1]).map(([s, c]) =>
     h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.f.sources.has(s)), onclick: () => { S.f.sources.has(s) ? S.f.sources.delete(s) : S.f.sources.add(s); render(); } }, s, h('small', { text: c }))));
   renderLook(live);
+  // The less-used filters (each site, the lowest match) fold into one button that counts what's set there.
+  const extra = S.f.sources.size + (S.f.min > 0 ? 1 : 0), mb = $('#moreBtn');
+  const label = extra ? `More filters · ${extra}` : 'More filters';
+  if (mb.textContent !== label) mb.textContent = label;
+  mb.setAttribute('aria-expanded', String(S.moreOpen));
+  mb.classList.toggle('on', S.moreOpen || extra > 0);
+  $('#moreFilters').hidden = !S.moreOpen;
+  const sc = $('#toolbar .scroller');
+  sc.classList.toggle('over', sc.scrollWidth > sc.clientWidth + 2);
 }
 // Filters read off the pictures themselves (each one's pixels, as the vision check sees them): dark or
 // light, its accent colour, phone or desktop, moving. Chips show once enough results carry the tag.
@@ -327,7 +361,7 @@ function renderBrief() {
   const p = S.plan, el = $('#brief');
   if (!p && S.reading) {
     el.hidden = false;
-    el.replaceChildren(h('div', { class: 'grp looking' }, 'Reading your ask', h('span', { class: 'desc', text: 'the exact pattern, the products known for it, the words that prove a match…' })));
+    patch(el, [h('div', { class: 'grp looking' }, 'Reading your ask', h('span', { class: 'desc', text: 'the exact pattern, the products known for it, the words that prove a match…' }))]);
     return;
   }
   if (!p) { el.hidden = true; return; }
@@ -348,14 +382,23 @@ function renderBrief() {
       title: c ? `Show only the ${c} result${c === 1 ? '' : 's'} from or about ${n}${k ? ' (click again for all)' : ''}` : `Nothing from ${n} yet: search it`,
       onclick: () => byBrand(n, c, R.find(r => r.kind === 'product' && r.text === n)), text: c ? `${n} ${c}` : n });
   };
+  // The pattern guide: what great looks like (three things to judge every result by), and its states, each a
+  // search away ("ai chat interface" → "… streaming response"), so a reference collects the whole pattern.
+  const G = S.boardView ? null : S.guide, ask = S.q || p.ask || '';
+  const stateGo = st => {
+    const q = S.stateQ ? S.stateQ(ask, st) : `${ask} ${st}`;
+    return h('button', { class: 'tag pick', type: 'button', title: `Search “${q}”`, onclick: () => { sig('refine', null, { kind: 'state', text: st }); hunt(q); }, text: st });
+  };
+  const notesBtn = G ? h('button', { class: `notes-btn${S.notes ? ' on' : ''}`, type: 'button', 'aria-expanded': String(S.notes), title: `Three things to judge every ${G.name} by`, onclick: toggleNotes, text: 'What great looks like' }) : null;
   const dym = p.didYouMean;
-  el.replaceChildren(...[
+  patch(el, [
     S.boardView ? h('div', { class: 'grp looking' }, 'Shared board', h('span', { class: 'desc', text: `${S.boardView.title} · ${S.items.length} saved` }),
       h('button', { class: 'tag pick', type: 'button', onclick: saveAll, text: 'Save all to my board' })) : null,
     S.probe?.alts?.length > 1 ? h('div', { class: 'grp' }, 'Your picture looks like', S.probe.alts.map(a => h('button', { class: `tag pick${a.q === S.q ? ' on' : ''}`, type: 'button',
       title: a.q === S.q ? 'Searching this now' : `Search “${a.q}” instead, ranked by likeness to your picture`, onclick: () => a.q !== S.q && hunt(a.q, { probe: S.probe }), text: a.name }))) : null,
     dym ? h('div', { class: 'grp dym' }, 'Did you mean', h('button', { class: 'tag pick', type: 'button', onclick: () => { sig('refine', null, { kind: 'didyoumean', text: dym }); hunt(dym); }, text: dym })) : null,
-    desc ? h('div', { class: 'grp looking' }, 'Looking for', h('span', { class: 'desc', text: desc })) : null,
+    desc || notesBtn ? h('div', { class: 'grp looking' }, desc ? ['Looking for', h('span', { class: 'desc', text: desc })] : null, notesBtn) : null,
+    G && S.notes ? h('ol', { class: 'grp notes', 'aria-label': `What great ${G.name} looks like` }, G.great.map(t => h('li', { text: t }))) : null,
     heads.length ? h('div', { class: 'grp' }, 'Pattern', heads.map(slotTag)) : p.rest.length ? h('div', { class: 'grp' }, 'Must match', (p.must?.length ? p.must : p.rest).map(w => h('span', { class: 'tag must', text: w }))) : null,
     ctx.length ? h('div', { class: 'grp' }, 'Inside', ctx.map(slotTag)) : null,
     domain ? h('div', { class: 'grp' }, 'About', h('span', { class: 'tag must', title: `Results must be about ${domain}`, text: domain })) : null,
@@ -363,14 +406,24 @@ function renderBrief() {
     boosts.length ? h('div', { class: 'grp' }, 'Boosts', boosts.map(w => h('span', { class: 'tag', text: w }))) : null,
     p.platform || p.mods.length ? h('div', { class: 'grp' }, 'Leaning', [p.platform, ...p.mods].filter(Boolean).map(x => h('span', { class: 'tag', text: x }))) : null,
     p.reread ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'A language model read this ask differently from the keyword parser: results are searched for and held to its read', text: 'Read by AI' })) : null,
-    p.products?.length ? h('div', { class: 'grp' }, 'Shipped by', p.products.map(brand)) : null,
     p.style?.length ? h('div', { class: 'grp' }, 'In the style of', p.style.map(n => h('span', { class: 'tag', title: 'A look to follow, never required', text: n }))) : null,
     p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts shipped work from real products; penalises templates and kits', text: 'Flagship bar' })) : null,
     p.fresh ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Searches Product Hunt, Peerlist, Uneed and BetaList for the last month\'s launches straight away', text: 'Fresh launches' })) : null,
     p.media.length ? h('div', { class: 'grp' }, 'Prefers', p.media.map(m => h('span', { class: 'tag', text: m }))) : null,
     p.not.length ? h('div', { class: 'grp' }, 'Excludes', p.not.map(n => h('span', { class: 'tag not', text: n }))) : null,
-    near.length || variants.length ? h('div', { class: 'grp sharpen' }, 'Sharpen', near.map(go), near.length && variants.length ? h('i', { class: 'sep' }) : null, variants.map(go)) : null,
-  ].filter(Boolean));
+    p.products?.length ? h('div', { class: 'grp' }, 'Shipped by', p.products.map(brand)) : null,
+    // (The design systems' own pages for the pattern, as their searches found them: guidance, not pictures.)
+    S.refs.length && !S.boardView ? h('div', { class: 'grp refs' }, 'Defined by', S.refs.map(r => h('a', { class: 'tag ref', href: r.url, target: '_blank', rel: 'noopener noreferrer', title: `${r.title}\n${r.url}`, onclick: () => sig('refine', null, { kind: 'system', text: r.name }), text: r.name }))) : null,
+    G || near.length || variants.length ? h('div', { class: 'grp next' },
+      G ? ['States', G.states.map(stateGo)] : null,
+      G && (near.length || variants.length) ? h('i', { class: 'sep wide' }) : null,
+      near.length || variants.length ? ['Sharpen', near.map(go), near.length && variants.length ? h('i', { class: 'sep' }) : null, variants.map(go)] : null) : null,
+  ]);
+}
+function toggleNotes() {
+  S.notes = !S.notes;
+  try { localStorage.setItem('ph.notes', S.notes ? 'on' : 'off'); } catch {}
+  renderBrief();
 }
 // Results from or about a product: its own pages' pictures (their source is the product) or captions naming it.
 const brandCount = n => { const q = n.toLowerCase(); return S.items.filter(it => !it.broken && !it.rejected && !it.dupOf && !waits(it) && `${it.title} ${it.author} ${it.source} ${it.desc}`.toLowerCase().includes(q)).length; };
@@ -397,8 +450,36 @@ function visionChip() {
     lost ? h('span', { title: "Their pictures couldn't be fetched for the check: they're shown unchecked", text: `${lost} unchecked` }) : null,
     S.visSlow && st === 'run' ? h('span', { title: 'The check stalled on this device: results show before it has looked, and anything off-brief is hidden as it gets to it', text: 'slow here' }) : null);
 }
+// Where the hunt is: one quiet line (sources answered, the vision check), the sources themselves a click away.
 function renderSources() {
-  patch($('#sources'), [visionChip(), ...S.sources.map(s => {
+  const el = $('#sources');
+  if (!S.q || S.boardView) { el.hidden = true; return; }
+  el.hidden = false;
+  let sum = el.querySelector('.srcsum'), all = el.querySelector('.srcall');
+  if (!sum) {
+    sum = h('div', { class: 'srcsum' }, h('i', { class: 'dot' }), h('span', { class: 'txt' }), h('span', { class: 'vis' }),
+      h('button', { class: 'linkish', type: 'button', 'aria-controls': 'srcAll', onclick: () => { S.srcOpen = !S.srcOpen; renderSources(); } }));
+    all = h('div', { class: 'srcall', id: 'srcAll' });
+    el.replaceChildren(sum, all);
+  }
+  const st = k => S.status[k]?.state;
+  const started = S.sources.filter(s => s.enabled && st(s.key)), n = k => started.filter(s => st(s.key) === k).length;
+  const run = n('run'), ok = n('ok'), err = started.filter(s => st(s.key) === 'err');
+  const capped = err.filter(s => /budget|limit/i.test(S.status[s.key].error || '')).length;
+  const later = S.huntState ? waiting().filter(s => !st(s.key)).length : 0;
+  sum.className = `srcsum ${run || S.busy || S.widening ? 'run' : err.length && !ok ? 'err' : 'ok'}`;
+  const txt = S.reading && !S.plan ? 'Reading your ask…'
+    : run || (S.busy && !started.length) ? `Searching ${started.length || 'the'} sources live${ok ? ` · ${ok} answered` : ''}`
+    : `${ok} ${ok === 1 ? 'source' : 'sources'} searched live${err.length ? ` · ${err.length} didn't answer${capped ? ` (${capped} at today's free limit)` : ''}` : ''}${later ? ` · ${later} more on Search wider` : ''}`;
+  const t = sum.querySelector('.txt');
+  if (t.textContent !== txt) t.textContent = txt;
+  patch(sum.querySelector('.vis'), [visionChip()]);
+  const b = sum.querySelector('button'), bt = S.srcOpen ? 'Hide sources' : 'Sources';
+  if (b.textContent !== bt) b.textContent = bt;
+  b.setAttribute('aria-expanded', String(S.srcOpen));
+  all.hidden = !S.srcOpen;
+  if (!S.srcOpen) return;
+  patch(all, S.sources.map(s => {
     const st = S.status[s.key] || {};
     const cls = !s.enabled ? 'off' : s.lazy && !st.state ? 'lazy' : st.state || '';
     const label = !s.enabled ? (s.needs === 'DESIGN_PROXY' ? 'not set up' : staticLib ? 'needs key' : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : s.lazy ? 'search now' : '';
@@ -410,7 +491,7 @@ function renderSources() {
       st.state === 'ok' ? h('b', { text: `${st.kept}/${st.found}` }) : null,
       st.ms ? `${(st.ms / 1000).toFixed(1)}s` : null,
       label ? h('span', { text: label.length > 40 ? label.slice(0, 40) + '…' : label }) : null);
-  })]);
+  }));
 }
 
 /* ---------- search ---------- */
@@ -435,7 +516,7 @@ function hunt(q, { probe = null } = {}) {
   S.boardView = null; S.probe = probe; S.tracked = false; S.askKeys = null;
   fb(m => m.newHunt());
   for (const it of S.items) it.el?.remove();
-  S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null; S.reading = false;
+  S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null; S.reading = false; S.guide = null; S.refs = [];
   S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.widerNote = ''; S.like = null; S.showBuild = null;
   S.vis?.stop(); S.vis = null; S.rejectedN = 0; S.visSlow = false;
   // (Pictures wait for the check from the first result on, unless it already failed to start in this tab.)
@@ -444,18 +525,19 @@ function hunt(q, { probe = null } = {}) {
   S.f.sources.clear(); S.f.origins.clear(); S.f.text = ''; $('#fText').value = '';
   S.f.theme = S.f.color = S.f.format = null; S.f.motion = false;
   S.startedAt = Date.now();
-  setBusy(true); render();
+  setBusy(true); render(); renderSources();
   clearInterval(tick); tick = setInterval(() => renderStat(S.shownN), 200);
   const on = {
-    reading: () => { S.reading = true; renderBrief(); },
+    reading: () => { S.reading = true; renderBrief(); renderSources(); },
     plan: d => {
       S.plan = d; S.reading = false; renderBrief(); startVision(d, strictness, run);
+      loadGuide().then(m => { if (run !== S.run && S.run !== run + 1) return; S.guide = m.guideFor(d); S.stateQ = m.stateQuery; renderBrief(); }).catch(() => {});
       // Results this hunt verifies are filed under the ask's patterns (not in Explore, which is loose).
       fb(m => { if (run === S.run || S.run === run + 1) { S.askKeys = m.askKeys(d); m.setAsk(strictness === 'explore' ? [] : S.askKeys); } });
     },
     sources: d => { S.sources = d; renderSources(); },
     // (The index's answer brings what designers did with each result: everything found is re-ranked by it.)
-    status: d => { S.status[d.key] = d; renderSources(); if (d.key === 'index' && d.state === 'ok') { learn(S.items); render(); } },
+    status: d => { S.status[d.key] = d; if (d.refs) addRefs(d.refs); renderSources(); if (d.key === 'index' && d.state === 'ok') { learn(S.items); render(); } },
     items: addItems,
     done: d => { S.doneInfo = d; finish(); },
   };
@@ -477,6 +559,12 @@ function hunt(q, { probe = null } = {}) {
         .catch(() => { if (run === S.run) finish(); });
     }
   });
+}
+// The design systems' own pages for the pattern ("Defined by"): one per system, the first found, six at most.
+function addRefs(list) {
+  const have = new Set(S.refs.map(r => r.name));
+  for (const r of list) if (r?.name && safe(r.url) && !have.has(r.name) && S.refs.length < 6) { have.add(r.name); S.refs.push(r); }
+  briefSoon();
 }
 function addItems(d) {
   for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); }
@@ -508,7 +596,7 @@ async function wider(only) {
   S.widening = true; render(); renderSources();
   const d = await lib.runHunt(S.q, S.huntStrict, lib.sources, (ev, x) => {
     if (S.run !== run) return;
-    if (ev === 'status') { S.status[x.key] = x; renderSources(); } else if (ev === 'items') addItems(x);
+    if (ev === 'status') { S.status[x.key] = x; if (x.refs) addRefs(x.refs); renderSources(); } else if (ev === 'items') addItems(x);
   }, { only: keys, state: S.huntState, timeout: 15000 }).catch(() => null);
   if (S.run !== run) return;
   if (d && S.doneInfo) S.doneInfo = { ...S.doneInfo, total: S.doneInfo.total + d.total, kept: S.doneInfo.kept + d.kept, ms: S.doneInfo.ms + d.ms };
@@ -517,7 +605,7 @@ async function wider(only) {
   S.widerNote = !d ? 'Search wider failed: try again.'
     : `Searched ${keys.length} more ${keys.length === 1 ? 'source' : 'sources'}: ${d.kept ? `${d.kept} new ${d.kept === 1 ? 'match' : 'matches'}` : 'no new matches'}`
       + (capped ? `. ${capped} at today's free search limit (cached asks still work; it resets at midnight UTC)` : '') + (failed ? `. ${failed} didn't answer` : '') + '.';
-  S.widening = false; render();
+  S.widening = false; render(); renderSources();
 }
 // A stall (the model still downloading on a slow line, a busy device): 6s with pictures waiting and no
 // check landing, and this hunt's results show unchecked; the check catches up and hides what's off-brief.
@@ -572,7 +660,7 @@ function finish() {
   S.run++;
   S.es?.close(); S.es = null;
   clearInterval(tick);
-  setBusy(false); render();
+  setBusy(false); render(); renderSources();
 }
 
 /* ---------- lightbox ---------- */
@@ -587,10 +675,18 @@ function openLb(it) {
   else if (m.type === 'video') { node = h('video', { src: m.src, controls: true, autoplay: true, loop: true, muted: true, playsinline: true, poster: safe(m.poster) }); node.muted = true; }
   else node = h('img', { src: m.full || m.src, referrerpolicy: 'no-referrer', alt: it.title || '' });
   box.replaceChildren(node);
-  $('#lbMeta').textContent = [it.source, it.author !== it.source ? it.author : null, year(it.date), it.origin, `match ${it.score}`].filter(Boolean).join(' · ');
+  $('#lbMeta').textContent = [it.source, it.author !== it.source ? it.author : null, year(it.date), it.origin].filter(Boolean).join(' · ');
   $('#lbTitle').textContent = it.title || '(untitled)';
+  $('#lbMatch').replaceChildren(...lbMatch(it));
   $('#lbWhy').replaceChildren(...(it.why || []).map(w => h('span', { text: w })), it.brand ? h('span', { class: 'brand', text: it.brand }) : '');
   $('#lbDesc').textContent = (it.desc || '').slice(0, 1200);
+  // What to study in it: the pattern guide's three marks of great work.
+  const G = S.boardView ? null : S.guide, gd = $('#lbGuide');
+  gd.hidden = !G;
+  if (G) gd.replaceChildren(h('h3', { text: 'Judge it by' }), h('ol', {}, G.great.map(t => h('li', { text: t }))));
+  const same = S.items.filter(x => x.source === it.source && !x.broken && !x.rejected && !x.dupOf && !waits(x)).length, ms = $('#lbSource');
+  ms.hidden = same < 2 || !!S.boardView || (S.f.sources.size === 1 && S.f.sources.has(it.source));
+  ms.textContent = `More from ${it.source}`; ms.title = `Show only the ${same} results from ${it.source}`;
   const open = $('#lbOpen');
   if (safe(it.url)) { open.href = it.url; open.hidden = false; } else open.hidden = true;
   const cp = $('#lbCopy');
@@ -601,6 +697,17 @@ function openLb(it) {
   updateLbPin();
   $('#lb').hidden = false;
   document.body.style.overflow = 'hidden';
+}
+/** Why a result is here: its match to the brief and, once the vision check has looked, how much it looks the part. */
+function lbMatch(it) {
+  if (S.boardView) return [];
+  const v = it.vision, name = S.guide?.name || S.plan?.slots?.find(s => s.role !== 'in')?.names?.[0] || 'the pattern';
+  const bar = (label, f, title) => h('div', { class: 'meter', title }, h('span', { text: label }), h('i', {}, h('b', { style: `width:${Math.round(Math.max(0.04, Math.min(1, f)) * 100)}%` })));
+  return [
+    h('div', { class: 'lb-score' }, h('b', { text: it.score }), h('span', { text: 'match to your brief' })),
+    v?.match != null ? bar(`Looks like ${name}`, (v.match + 1) / 4, `${v.match >= 0 ? '+' : ''}${v.match.toFixed(1)}σ against pictures of other patterns, as the vision check sees it`) : null,
+    v?.ui != null ? bar('A real interface', v.ui, `The vision check is ${Math.round(v.ui * 100)}% sure this is an interface, not a portrait, logo or render`) : null,
+  ].filter(Boolean);
 }
 function closeLb() { $('#lb').hidden = true; $('#lbMedia').replaceChildren(); document.body.style.overflow = ''; lbItem = null; }
 function stepLb(d) { const v = shownList(); const i = v.indexOf(lbItem); if (i < 0) return; const n = v[(i + d + v.length) % v.length]; if (n) openLb(n); }
@@ -622,6 +729,13 @@ function report(it) {
   if (next) openLb(next); else closeLb();
 }
 $('#lbReport').onclick = () => report(lbItem);
+$('#lbSource').onclick = () => {
+  if (!lbItem) return;
+  S.f.sources.clear(); S.f.sources.add(lbItem.source); S.moreOpen = true;
+  sig('filter', null, { name: 'source:viewer' });
+  closeLb(); render();
+  scrollTo({ top: Math.max(0, grid.getBoundingClientRect().top + scrollY - 140), behavior: 'smooth' });
+};
 // Copy image: the picture as a PNG on the clipboard, to paste straight into Figma, FigJam, Keynote or a doc.
 // (Through wsrv.nl, the same open image proxy the vision check uses: any host, with CORS, GIFs as their first
 // frame, at up to 2400px. The clipboard takes PNG only.)
@@ -885,7 +999,8 @@ function renderPrivacy() {
     el.replaceChildren(
       h('span', { text: on ? 'Patternhunt learns from what designers pin, copy and open, anonymously: no accounts, cookies or addresses kept.' : dnt ? 'Your browser asks sites not to track it: nothing you do here is shared.' : 'Sharing is off: nothing you do here is sent.' }),
       dnt ? null : h('button', { class: 'linkish', type: 'button', text: on ? 'Turn off' : 'Turn on', onclick: () => { m.setSharing(!on); renderPrivacy(); } }),
-      h('a', { href: 'insights.html', text: 'What designers search for' }));
+      h('a', { href: 'insights.html', text: 'What designers search for' }),
+      S.static ? h('button', { class: 'linkish', type: 'button', title: 'Optional: your own YouTube, Vimeo or GitHub keys, kept in this browser', text: 'API keys', onclick: openKeys }) : null);
   });
 }
 
@@ -917,18 +1032,23 @@ $('#q').addEventListener('input', e => {
 $('#fText').addEventListener('input', e => { S.f.text = e.target.value; render(); renderBrief(); });
 $('#fMin').addEventListener('input', e => { S.f.min = +e.target.value; $('#fMinOut').textContent = e.target.value; render(); });
 $('#fSort').addEventListener('change', e => { S.f.sort = e.target.value; sig('filter', null, { name: `sort:${S.f.sort}` }); render(); });
-$('#examples').replaceChildren(...EXAMPLES.map(x => h('button', { type: 'button', text: x, onclick: () => hunt(x) })));
+// The home page: collections to start from, by the kind of product being designed.
+$('#collections').replaceChildren(...COLLECTIONS.map((c, i) => h('section', { class: 'col' },
+  h('span', { class: 'n', text: String(i + 1).padStart(2, '0') }),
+  h('h3', { text: c.name }), h('p', { text: c.note }),
+  h('ul', {}, c.asks.map(a => h('li', {}, h('button', { type: 'button', text: a, onclick: () => { sig('refine', null, { kind: 'collection', text: c.name }); hunt(a); } })))))));
+$('#moreBtn').onclick = () => { S.moreOpen = !S.moreOpen; renderFilters(); };
 
 renderStrict(); renderSize(); renderBoardCount();
 MODE.then(async health => {
   if (!health) {
-    $('#keysBtn').hidden = false;
+    S.static = true; renderPrivacy();
     const [lib] = await Promise.all([loadStatic(), CONFIG]);
     health = { sources: lib.sources.map(s => ({ key: s.key, name: s.name, enabled: s.enabled(), needs: s.needs })) };
   }
   if (!S.sources.length) { S.sources = health.sources; renderSources(); }
 });
-$('#keysBtn').onclick = () => { $('#kGh').value = keys.GITHUB_TOKEN || ''; $('#kYt').value = keys.YOUTUBE_API_KEY || ''; $('#kVimeo').value = keys.VIMEO_TOKEN || ''; $('#keys').showModal(); };
+function openKeys() { $('#kGh').value = keys.GITHUB_TOKEN || ''; $('#kYt').value = keys.YOUTUBE_API_KEY || ''; $('#kVimeo').value = keys.VIMEO_TOKEN || ''; $('#keys').showModal(); }
 $('#keys').addEventListener('close', async () => {
   if ($('#keys').returnValue !== 'save') return;
   for (const k of Object.keys(keys)) delete keys[k]; // same object the sources read

@@ -22,7 +22,7 @@ const SOURCE = {
   system: 'Design systems', 'ai-system': 'AI design systems', 'motion-system': 'Motion systems',
 };
 const srcName = k => SOURCE[k] || k;
-const REFINE = { near: 'Sharpen: a neighbouring pattern', variant: 'Sharpen: mobile, desktop, dark', product: 'A product’s own work', didyoumean: 'Did you mean', suggest: 'Autocomplete' };
+const REFINE = { near: 'Sharpen: a neighbouring pattern', variant: 'Sharpen: mobile, desktop, dark', product: 'A product’s own work', didyoumean: 'Did you mean', suggest: 'Autocomplete', state: 'A state of the pattern', collection: 'A collection on the home page', system: 'A design system’s own guidance' };
 
 /* ---------- tooltip ---------- */
 const tip = $('#tip');

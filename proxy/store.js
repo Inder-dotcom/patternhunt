@@ -255,7 +255,7 @@ export class Store {
         // Two different visitors' reports hide a result from the index.
         if ((this.one('select count(*) as c from reports where key = ?', key)?.c || 0) >= 2) this.db.run('update items set hidden = 1 where key = ?', key);
         this.count(day, 'report');
-      } else if (t === 'refine' && ['near', 'variant', 'product', 'didyoumean', 'suggest'].includes(e.kind)) {
+      } else if (t === 'refine' && ['near', 'variant', 'product', 'didyoumean', 'suggest', 'state', 'collection', 'system'].includes(e.kind)) {
         // (Only the chip's kind and its text, which the site wrote, never the visitor's own words.)
         this.count(day, `refine:${e.kind}`, e.kind === 'suggest' ? '' : clean(e.text, 60));
       } else if (['share', 'save', 'filter', 'image'].includes(t)) {
@@ -304,7 +304,7 @@ export class Store {
       pinned: this.db.all(`select i.key, i.item, s.pins, s.copies, s.opens, s.imps from stats s join items i on i.key = s.key where i.hidden = 0 and (s.pins > 0 or s.copies > 0) order by s.pins * 3 + s.copies * 2 desc limit 36`).map(card),
       sources: src.map(r => ({ src: r.src, imps: r.imps, pins: r.pins, rate: r.imps ? r.pins / r.imps : 0 })),
       weights: sourceWeights(src.map(r => ({ sourceKey: r.src, imps: r.imps, pins: r.pins }))),
-      refine: ['near', 'variant', 'product', 'didyoumean', 'suggest'].map(k => ({ kind: k, top: byName(`refine:${k}`) })),
+      refine: ['near', 'variant', 'product', 'didyoumean', 'suggest', 'state', 'collection', 'system'].map(k => ({ kind: k, top: byName(`refine:${k}`) })),
       pinDepth: byName('pin-pos'),
       pinSources: byName('pin-src'),
     };
