@@ -844,6 +844,33 @@ test('intent: the model\'s read replaces a wrong or missing parser read; style r
   assert.match(publicIntent(cl).looking, /in the style of Linear/);
 });
 
+test('rank: a pattern only the model named is shown in other words, never only in the search\'s', async () => {
+  const { withBrief } = await import('../lib/intent.js');
+  const it = withBrief(understand('mobile banking card freeze toggle'), {
+    pattern: 'card freeze toggle', also: ['card freeze', 'freeze card', 'lock card', 'card toggle'], where: 'account card details',
+    show: 'A toggle that freezes or locks a bank card.', evidence: ['security', 'protection', 'transactions', 'block', 'switch'],
+    parser_ok: false, style: [], surface: 'app', motion: false, component: true, documented: true, products: [], search: 'card freeze toggle',
+  });
+  assert.deepEqual([...it.slots[0].near], ['banking', 'bank', 'account'], 'the ask\'s other words and the screen\'s, less the platform');
+  // Searched by the screen it lives on: the description names it in words the search didn't use.
+  const lib = (desc, q) => ({ id: desc, title: desc, desc, described: true, echo: [q], url: `https://mobbin.com/${desc.length}`, media: { type: 'image', src: `https://x/${desc.length}.png` }, sourceKey: 'library', native: true });
+  assert.ok(rankScore(lib('A Monzo mobile app screen displays a red debit card, with options to reveal the PIN or freeze the card.', 'account card details mobile app'), it));
+  assert.ok(rankScore(lib('The mobile app screen displays a virtual UBank Visa debit card with options to spend, lock, and manage card details.', 'account card details mobile app'), it));
+  assert.equal(rankScore(lib('The Tidal music streaming app displays the card details page for Sam Lee.', 'account card details mobile app'), it), null);
+  // Searched by its own name: saying the name back proves nothing (a theme toggle described as one).
+  assert.equal(rankScore(lib('A card freeze toggle component displays three icons, a card, a sun and a crescent moon.', 'card freeze toggle component'), it), null);
+  // Titles: the ask's own words name it, in any order with only filler between; the model's own name
+  // ("lock card") or loose words need the ask's context beside them.
+  const pr = (title, context = 'a/app', desc = '') => ({ id: title, title, desc, context, url: `https://github.com/${context}/pull/${title.length}`, media: { type: 'image', src: `https://user-images.githubusercontent.com/${title.length}.png` }, sourceKey: 'github-pr' });
+  assert.ok(rankScore(pr('Implement freeze card option'), it));
+  assert.ok(rankScore(pr('[Wallet]: Built out Freeze Unfreeze Card Popup'), it));
+  assert.ok(rankScore(pr('Freeze / unfreeze the card with an ice animation', 'someone/banking-mobile'), it));
+  assert.equal(rankScore(pr('Add flagged boosters, freezes, and card frames'), it), null);
+  assert.equal(rankScore(pr('feat(live-activity): name the host on a system material lock card'), it), null);
+  assert.equal(rankScore(pr('fix(lock): hold the face card still and fade it in and out', 'a/app', 'The face card dropped when blocked.'), it), null);
+  assert.ok(rankScore(pr('Lock card from the account screen', 'a/app', 'Users can lock a card.'), it), 'the screen\'s word beside it');
+});
+
 test('engine: waits for the model\'s read (briefly) and hunts with it', async () => {
   const { runHunt } = await import('../lib/engine.js');
   const events = [], searched = [];
