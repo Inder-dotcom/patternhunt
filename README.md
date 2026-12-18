@@ -93,6 +93,7 @@ Mobbin, Dribbble, Behance, Pinterest, Savee and the galleries have no open searc
 - `GET /brief?q=&read=` reads an ask with Workers AI (the `AI` binding in `proxy/wrangler.toml`; free: 10,000 neurons a day, about 130 new asks). Answers are kept 30 days, and `DAILY_BRIEFS` (default 120) caps a day. It costs no Tavily searches. If the Cloudflare token can't deploy the binding, the workflow deploys without it, and asks are read by the parser alone.
 - It holds the search key as a Worker secret and answers only this site's origins.
 - Every source runs with every hunt: there is no "Search wider" step.
+- **Unlimited and free:** with its own SearXNG (open-source metasearch over Bing, Google, DuckDuckGo and Qwant images, run free as a private Hugging Face Space; setup in `searxng/README.md`, secrets `SEARXNG_URL` and `SEARXNG_TOKEN`), the proxy searches the design sites there first, with no quota. Tavily then only answers what it finds next to nothing for, so the figures below apply to those searches alone.
 - Each answer is cached at the edge for a week (launches: 12 hours) and shared by every visitor, so an ask anyone made this week costs nothing.
 - A new ask spends about 12–20 searches: 1–2 for each design group (libraries, galleries, boards, shots, flagship or products, kits, motion, launches, open web), up to 5 on a pattern's products (once a week per pattern) and 2–3 on launched products up close.
 - A daily budget (`DAILY_SEARCHES`, default 400, counted per Cloudflare location) stops a burst from draining the month. Cached asks keep working past it.

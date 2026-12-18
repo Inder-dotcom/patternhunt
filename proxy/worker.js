@@ -135,6 +135,42 @@ async function tavily(q, sites, env, { anyHost = false, recent = null } = {}) {
   return { items: searchImages(d, sites, anyHost), pages, since: body.time_range || null };
 }
 
+/**
+ * The site's own SearXNG (open-source metasearch, self-hosted for free: see searxng/README.md): image search
+ * across Bing, Google and DuckDuckGo with no quota. Its pictures come with their page and title, not a
+ * description, so they are matched on those. Large groups are searched in parallel batches of sites.
+ */
+async function searx(q, sites, env, { recent = null } = {}) {
+  const batches = sites.length ? Array.from({ length: Math.ceil(sites.length / 6) }, (_, i) => sites.slice(i * 6, i * 6 + 6)) : [[]];
+  const headers = { accept: 'application/json' };
+  if (env.SEARXNG_TOKEN) headers.authorization = `Bearer ${env.SEARXNG_TOKEN}`;
+  const one = async group => {
+    const u = new URL('search', env.SEARXNG_URL.replace(/\/?$/, '/'));
+    u.searchParams.set('q', group.length ? `${q} (${group.map(x => `site:${x}`).join(' OR ')})` : q);
+    u.searchParams.set('categories', 'images'); u.searchParams.set('format', 'json'); u.searchParams.set('safesearch', '1'); u.searchParams.set('language', 'en');
+    if (recent) u.searchParams.set('time_range', recent);
+    const r = await fetch(u, { headers, signal: AbortSignal.timeout(12000) });
+    if (!r.ok) throw new Error(`searxng ${r.status}`);
+    return (await r.json()).results || [];
+  };
+  const lists = await Promise.allSettled(batches.map(one));
+  if (lists.every(l => l.status === 'rejected')) throw lists[0].reason;
+  const items = [], pages = [], seen = new Set(), seenPage = new Set();
+  for (const l of lists) for (const x of l.status === 'fulfilled' ? l.value : []) {
+    let src = String(x.img_src || x.thumbnail_src || '');
+    if (src.startsWith('//')) src = `https:${src}`;
+    const page = String(x.url || '');
+    if (!/^https:\/\//.test(src) || seen.has(src) || EXCLUDE.some(e => src.includes(e) || page.includes(e))) continue;
+    const site = siteOf(page, sites) || siteOf(src, sites);
+    if (sites.length && !site) continue;
+    seen.add(src);
+    const title = String(x.title || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    items.push({ src, desc: '', alt: title, site, page: page || null, title });
+    if (page && !seenPage.has(page)) { seenPage.add(page); pages.push({ url: page, title: title.slice(0, 120) }); }
+  }
+  return { items: items.slice(0, 48), pages: pages.slice(0, 20), since: recent };
+}
+
 /** A feature on the products' own pages: every page's pictures with the page's own words, then the search's described ones. */
 async function products(q, sites, env) {
   // One product: its few best pages (help article, feature page). Several: more pages to go round.
@@ -259,7 +295,7 @@ export default {
     if (!['/web', '/design', '/videos', '/brief'].includes(url.pathname) || req.method !== 'GET') return json({ error: 'not found' }, 404, cors.headers);
     if (url.pathname === '/videos') return videos(url, env, ctx, cors);
     if (url.pathname === '/brief') return briefRoute(url, env, ctx, cors);
-    if (!env.TAVILY_API_KEY && !env.BRAVE_API_KEY) return json({ error: 'TAVILY_API_KEY not set on the worker' }, 503, cors.headers);
+    if (!env.TAVILY_API_KEY && !env.BRAVE_API_KEY && !env.SEARXNG_URL) return json({ error: 'no search set up on the worker (SEARXNG_URL or TAVILY_API_KEY)' }, 503, cors.headers);
     const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
     if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);
     const web = url.pathname === '/web';
@@ -279,6 +315,17 @@ export default {
     const cache = caches.default;
     const hit = await cache.match(key);
     if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
+    // The site's own SearXNG first: free and unmetered. Tavily (metered) only when it finds next to nothing.
+    let own = null;
+    if (web && env.SEARXNG_URL) {
+      try { own = await searx(q, sites, env, { recent: product ? null : RECENT[group] || null }); } catch (e) { own = { error: String(e.message || e) }; }
+      if (own.items?.length >= 2 || !env.TAVILY_API_KEY) {
+        if (!own.items) return json({ error: own.error }, 502, cors.headers);
+        const body = { q, group, ...(product ? { sites } : {}), items: own.items, pages: own.pages, engine: 'searxng', ...(own.since ? { since: own.since } : {}) };
+        ctx.waitUntil(cache.put(key, json(body, 200, {}, group === 'launches' ? 43200 : 604800)));
+        return json(body, 200, cors.headers);
+      }
+    }
     if (!(await spend(env, cache))) return json({ error: 'daily search budget used up: cached searches still work, new ones resume tomorrow' }, 429, cors.headers);
 
     let body;

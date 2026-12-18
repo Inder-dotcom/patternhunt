@@ -448,6 +448,41 @@ test('are.na boards: a board counts when its name is what it holds; its unnamed 
   assert.ok(withVision(save, { ui: 0.9, match: -1.4 }, 'explore'));
 });
 
+test('proxy: its own SearXNG answers first (free); Tavily only when it finds next to nothing', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const calls = [];
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches;
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  let searxResults = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith('https://search.test/')) {
+      calls.push(['searx', new URL(u).searchParams.get('q'), init.headers.authorization]);
+      return new Response(JSON.stringify({ results: searxResults }));
+    }
+    calls.push(['tavily', JSON.parse(init.body).query]);
+    return new Response(JSON.stringify({ results: [], images: [{ url: 'https://cdn.dribbble.com/t.png', description: 'A command palette' }] }));
+  };
+  try {
+    const env = { SEARXNG_URL: 'https://search.test/', SEARXNG_TOKEN: 'hf', TAVILY_API_KEY: 'tk', ALLOWED_ORIGINS: 'https://a.github.io' };
+    const get = async qs => (await worker.fetch(new Request(`https://w/web?${qs}`, { headers: { origin: 'https://a.github.io' } }), env, { waitUntil() {} })).json();
+    searxResults = [
+      { url: 'https://dribbble.com/shots/1-Command-palette', title: 'Command palette by Ana on Dribbble', img_src: 'https://cdn.dribbble.com/userupload/1/a.png' },
+      { url: 'https://www.behance.net/gallery/2/Cmd-K', title: 'Cmd K menu', img_src: '//mir-s3-cdn-cf.behance.net/project_modules/1400/b.png' },
+      { url: 'https://example.com/x', title: 'Off-site', img_src: 'https://example.com/x.png' },
+    ];
+    const d = await get('q=command+palette&group=shots');
+    assert.equal(d.engine, 'searxng');
+    assert.deepEqual(d.items.map(i => [i.site, i.src]), [['dribbble.com', 'https://cdn.dribbble.com/userupload/1/a.png'], ['behance.net', 'https://mir-s3-cdn-cf.behance.net/project_modules/1400/b.png']]);
+    assert.equal(d.items[0].title, 'Command palette by Ana on Dribbble');
+    assert.ok(calls.every(c => c[0] === 'searx') && /site:dribbble\.com OR site:behance\.net/.test(calls[0][1]) && calls[0][2] === 'Bearer hf');
+    // Next to nothing from it: Tavily answers.
+    searxResults = []; calls.length = 0;
+    const t = await get('q=rare+thing&group=shots');
+    assert.ok(!t.engine && calls.some(c => c[0] === 'tavily'));
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+});
+
 test('proxy: a second phrasing only when the first finds next to nothing', async () => {
   const { default: worker } = await import('../proxy/worker.js');
   const calls = [];

@@ -50,6 +50,8 @@ jobs:
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          SEARXNG_URL: ${{ secrets.SEARXNG_URL }}
+          SEARXNG_TOKEN: ${{ secrets.SEARXNG_TOKEN }}
           OWNER: ${{ github.repository_owner }}
         run: |
           ORIGINS="https://${OWNER,,}.github.io,http://localhost:4173"
@@ -66,7 +68,9 @@ jobs:
           if [ -n "$BRAVE_API_KEY" ]; then printf '%s' "$BRAVE_API_KEY" | npx --yes wrangler@4 secret put BRAVE_API_KEY; fi
           # Products' demo videos (free YouTube Data API key): optional.
           if [ -n "$YOUTUBE_API_KEY" ]; then printf '%s' "$YOUTUBE_API_KEY" | npx --yes wrangler@4 secret put YOUTUBE_API_KEY && echo "videos=1" >> "$GITHUB_OUTPUT"; fi
-          if [ -z "$TAVILY_API_KEY$BRAVE_API_KEY" ]; then echo "::warning::TAVILY_API_KEY secret missing: the proxy will answer 503"; fi
+          if [ -n "$SEARXNG_URL" ]; then printf '%s' "$SEARXNG_URL" | npx --yes wrangler@4 secret put SEARXNG_URL; fi
+          if [ -n "$SEARXNG_TOKEN" ]; then printf '%s' "$SEARXNG_TOKEN" | npx --yes wrangler@4 secret put SEARXNG_TOKEN; fi
+          if [ -z "$TAVILY_API_KEY$BRAVE_API_KEY$SEARXNG_URL" ]; then echo "::warning::TAVILY_API_KEY secret missing: the proxy will answer 503"; fi
           URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           echo "Proxy: $URL"
           echo "url=$URL" >> "$GITHUB_OUTPUT"

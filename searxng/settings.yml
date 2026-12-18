@@ -1,0 +1,24 @@
+# Only what Patternhunt needs: image and web search, answered as JSON.
+use_default_settings:
+  engines:
+    keep_only:
+      - bing images
+      - google images
+      - duckduckgo images
+      - qwant images
+      - bing
+      - duckduckgo
+general:
+  instance_name: patternhunt-search
+search:
+  safe_search: 1
+  formats: [html, json]
+server:
+  # Set the real one as the Space secret SEARXNG_SECRET (any long random string).
+  secret_key: "set-SEARXNG_SECRET-in-the-space-settings"
+  limiter: false
+  image_proxy: false
+  public_instance: false
+outgoing:
+  request_timeout: 6.0
+  max_request_timeout: 10.0
