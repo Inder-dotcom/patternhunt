@@ -174,7 +174,7 @@ export default {
 
     // One cache entry per question, shared by every visitor.
     const alt = (url.searchParams.get('alt') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
-    const key = new Request(`https://cache.patternhunt${url.pathname}?q=${encodeURIComponent(q)}&alt=${encodeURIComponent(alt)}&${web ? `group=${group}` : ''}${product || !web ? `&sites=${sites.join(',')}` : ''}&v=2`);
+    const key = new Request(`https://cache.patternhunt${url.pathname}?q=${encodeURIComponent(q)}&alt=${encodeURIComponent(alt)}&${web ? `group=${group}` : ''}${product || !web ? `&sites=${sites.join(',')}` : ''}&v=${product ? 3 : 2}`);
     const cache = caches.default;
     const hit = await cache.match(key);
     if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
