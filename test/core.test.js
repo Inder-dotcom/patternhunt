@@ -878,6 +878,15 @@ test('rank: a pattern only the model named is shown in other words, never only i
   assert.equal(rankScore(pr('feat(live-activity): name the host on a system material lock card'), it), null);
   assert.equal(rankScore(pr('fix(lock): hold the face card still and fade it in and out', 'a/app', 'The face card dropped when blocked.'), it), null);
   assert.ok(rankScore(pr('Lock card from the account screen', 'a/app', 'Users can lock a card.'), it), 'the screen\'s word beside it');
+  // A product's own page, searched by its feature's name: a label the description quotes was read off the
+  // picture ("Card locked"), and a phone in hand showing the app is a product shot, not a scene.
+  const { productItem } = await import('../lib/live/web.js');
+  const pick = { site: 'n26.com', brand: 'N26', feature: 'Card Lock', q: 'N26 Card Lock', ev: 'card lock' };
+  const shot = (desc, page = 'https://n26.com/en-eu/card-lock') => productItem({ src: `https://n26.com/${desc.length}.png`, desc, page, title: 'Card lock' }, pick);
+  assert.ok(rankScore(shot('A person holds a smartphone displaying the N26 app with a “Card locked” toggle switched on, indicating the card is secured.'), it));
+  assert.equal(rankScore(shot('A person holds a smartphone displaying the N26 app, showing the card lock feature.'), it), null, 'the search\'s words said back');
+  // (Its pages under /learn/ or /guides/ are still its own work, not a tutorial listing.)
+  assert.ok(rankScore(productItem({ src: 'https://monzo.com/d.png', desc: 'The Monzo app\'s "Drunk mode" lets users set a spending limit to automatically freeze their card.', page: 'https://monzo.com/learn/money-safety/shop-safely', title: 'Shop safely' }, { ...pick, site: 'monzo.com', brand: 'Monzo', q: 'Monzo Card Lock' }), it));
 });
 
 test('engine: waits for the model\'s read (briefly) and hunts with it', async () => {
