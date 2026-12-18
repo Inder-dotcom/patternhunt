@@ -844,6 +844,15 @@ test('intent: the model\'s read replaces a wrong or missing parser read; style r
   assert.match(publicIntent(cl).looking, /in the style of Linear/);
 });
 
+test('engine: one picture in other sizes is one picture; files named by their query are each their own', async () => {
+  const { mediaKey } = await import('../lib/engine.js');
+  const k = src => mediaKey({ type: 'image', src });
+  assert.equal(k('https://cdn.dribbble.com/userupload/1/file/a.png?resize=1024x768&vertical=center'), k('https://cdn.dribbble.com/userupload/1/file/a.png?resize=1600x1200'));
+  assert.equal(k('https://images.ctfassets.net/x/y.jpg?w=800&q=80&fm=webp'), k('https://www.images.ctfassets.net/x/y.jpg'));
+  assert.notEqual(k('https://bytescale.mobbin.com/F/image/mobbin.com/prod/file.webp?enc=1.AbC'), k('https://bytescale.mobbin.com/F/image/mobbin.com/prod/file.webp?enc=1.XyZ'), 'Mobbin screens differ only in their query');
+  assert.equal(k('https://site.com/_next/image?url=%2Fa.png&w=1080&q=75'), k('https://site.com/_next/image?url=%2Fa.png&w=640&q=75'));
+});
+
 test('rank: a pattern only the model named is shown in other words, never only in the search\'s', async () => {
   const { withBrief } = await import('../lib/intent.js');
   const it = withBrief(understand('mobile banking card freeze toggle'), {
