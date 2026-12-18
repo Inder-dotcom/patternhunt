@@ -14,16 +14,17 @@ const BRIEF_SHAPE = `{
  "surface": "web" for websites and landing pages, "app" for product interfaces, or "both",
  "motion": true if the pattern is mainly movement or animation,
  "component": true if it is a single UI component (a toggle, an input, a menu, a card),
+ "documented": true if products show this feature on their own websites or help pages (a named feature like "Card Lock" or "AI autofill"); false for interactions no product page shows (pull to refresh, a hover effect),
  "products": up to 6 real products whose shipped interface is best known for exactly this, the category leaders first, each with its main domain and its own name for the feature: [{"brand": "Notion", "site": "notion.com", "feature": "AI autofill"}],
  "search": how a designer would title a Dribbble shot of it (3-6 words)
 }`;
 const BRIEF_EXAMPLE = `Search: "stripe like checkout address autocomplete"
 Parser read: "Checkout"
-{"pattern":"address autocomplete","names":["address autocomplete","address lookup","address suggestions"],"where":"checkout address form","show":"An address field suggesting matching addresses in a dropdown as the user types, inside a checkout form.","evidence":["street","postcode","dropdown","suggestions","typing","form"],"parser_ok":false,"style":["Stripe"],"surface":"both","motion":false,"component":true,"products":[{"brand":"Stripe","site":"stripe.com","feature":"Address Element"},{"brand":"Shopify","site":"shopify.com","feature":"address autocomplete"},{"brand":"Airbnb","site":"airbnb.com","feature":"address search"}],"search":"address autocomplete checkout ui"}
+{"pattern":"address autocomplete","names":["address autocomplete","address lookup","address suggestions"],"where":"checkout address form","show":"An address field suggesting matching addresses in a dropdown as the user types, inside a checkout form.","evidence":["street","postcode","dropdown","suggestions","typing","form"],"parser_ok":false,"style":["Stripe"],"surface":"both","motion":false,"component":true,"documented":true,"products":[{"brand":"Stripe","site":"stripe.com","feature":"Address Element"},{"brand":"Shopify","site":"shopify.com","feature":"address autocomplete"},{"brand":"Airbnb","site":"airbnb.com","feature":"address search"}],"search":"address autocomplete checkout ui"}
 
 Search: "cmd k search"
 Parser read: "Command palette"
-{"pattern":"command palette","names":["command palette","command menu","cmd k menu","quick switcher"],"where":"","show":"A centered search box over the app, listing the commands and pages that match what is typed.","evidence":["shortcut","commands","results","keyboard","overlay"],"parser_ok":true,"style":[],"surface":"app","motion":false,"component":true,"products":[{"brand":"Linear","site":"linear.app","feature":"command menu"},{"brand":"Raycast","site":"raycast.com","feature":"Raycast"},{"brand":"Superhuman","site":"superhuman.com","feature":"command palette"}],"search":"command palette ui"}`;
+{"pattern":"command palette","names":["command palette","command menu","cmd k menu","quick switcher"],"where":"","show":"A centered search box over the app, listing the commands and pages that match what is typed.","evidence":["shortcut","commands","results","keyboard","overlay"],"parser_ok":true,"style":[],"surface":"app","motion":false,"component":true,"documented":true,"products":[{"brand":"Linear","site":"linear.app","feature":"command menu"},{"brand":"Raycast","site":"raycast.com","feature":"Raycast"},{"brand":"Superhuman","site":"superhuman.com","feature":"command palette"}],"search":"command palette ui"}`;
 
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const list = (v, n, len) => (Array.isArray(v) ? v : []).map(x => clean(x, len)).filter(Boolean).slice(0, n);
@@ -38,7 +39,7 @@ export function tidyBrief(o, exclude = []) {
   return {
     pattern, also: list(o.names || o.also, 6, 60), where: clean(o.where, 60), show: clean(o.show, 240), evidence: list(o.evidence, 8, 24).filter(w => !w.includes(' ')),
     parser_ok: o.parser_ok === true, style: list(o.style, 4, 40), surface: ['web', 'app', 'both'].includes(o.surface) ? o.surface : 'both',
-    motion: o.motion === true, component: o.component === true, products, search: clean(o.search, 80),
+    motion: o.motion === true, component: o.component === true, documented: o.documented !== false, products, search: clean(o.search, 80),
   };
 }
 export const firstJson = t => { const s = String(t || ''), a = s.indexOf('{'), b = s.lastIndexOf('}'); try { return a >= 0 && b > a ? JSON.parse(s.slice(a, b + 1)) : null; } catch { return null; } };
