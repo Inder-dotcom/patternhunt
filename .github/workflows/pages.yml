@@ -3,8 +3,6 @@ name: Build and deploy
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: "17 */6 * * *"   # refresh the changelog index every 6 hours
   workflow_dispatch:
 
 permissions:
@@ -26,15 +24,15 @@ jobs:
           node-version: 22
       - name: Unit tests
         run: npm test
-      - name: Build changelog index (live)
-        run: node scripts/build-index.mjs
       - name: Live smoke test against real APIs
         continue-on-error: true
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
           VIMEO_TOKEN: ${{ secrets.VIMEO_TOKEN }}
         run: node scripts/smoke.mjs
+      - name: Vision runtime for the browser
+        run: npm i --no-save --no-package-lock @huggingface/transformers@3
       - name: Assemble site
         run: ./scripts/build-site.sh
       - uses: actions/configure-pages@v5

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Assembles the static GitHub Pages build into ./site
 set -euo pipefail
-rm -rf site && mkdir -p site/lib/sources site/data
+rm -rf site && mkdir -p site/lib/sources site/lib/live site/vendor
 cp public/* site/
-cp lib/http.js lib/query.js lib/engine.js lib/static.js lib/platforms.js site/lib/
-cp lib/sources/{model,youtube,vimeo,reddit}.js site/lib/sources/
-for f in model.json sims.bin; do cp data/$f site/data/ 2>/dev/null || echo "no data/$f (pattern model not built)"; done
-cp data/index.json site/data/ 2>/dev/null || echo '{"items":[]}' > site/data/index.json
-cp data/corpus.json site/data/ 2>/dev/null || true
-cp data/design.json site/data/ 2>/dev/null || echo '{"items":[]}' > site/data/design.json
+cp lib/http.js lib/query.js lib/engine.js lib/static.js lib/platforms.js lib/intent.js lib/rank.js lib/taxonomy.js site/lib/
+cp lib/live/github.js site/lib/live/
+cp lib/sources/{youtube,vimeo,reddit}.js site/lib/sources/
+# In-browser vision runtime (transformers.js + ONNX Runtime Web), served same-origin.
+T=node_modules/@huggingface/transformers/dist
+if [ -f "$T/transformers.min.js" ]; then
+  cp "$T"/transformers.min.js "$T"/ort-wasm-simd-threaded.jsep.mjs "$T"/ort-wasm-simd-threaded.jsep.wasm site/vendor/
+else
+  echo "no $T: vision check disabled (npm i --no-save @huggingface/transformers@3)"
+fi
 touch site/.nojekyll
 echo "site/ ready: $(find site -type f | wc -l) files"

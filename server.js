@@ -5,7 +5,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runHunt } from './lib/engine.js';
 import { cached, remember } from './lib/http.js';
-import model from './lib/sources/model.js';
+import { githubPRs, githubRepos } from './lib/live/github.js';
 import youtube from './lib/sources/youtube.js';
 import vimeo from './lib/sources/vimeo.js';
 import brave from './lib/sources/brave.js';
@@ -21,10 +21,10 @@ if (existsSync(envFile)) for (const line of readFileSync(envFile, 'utf8').split(
   if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
 }
 
-const SOURCES = [model, feeds, brave, youtube, vimeo, reddit, hn];
+const SOURCES = [githubPRs, githubRepos, feeds, brave, youtube, vimeo, reddit, hn];
 const PORT = +process.env.PORT || 4173;
 const SOURCE_TIMEOUT = +process.env.SOURCE_TIMEOUT_MS || 9000;
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm' };
 
 async function hunt(req, res, url) {
   const q = (url.searchParams.get('q') || '').trim();
@@ -53,9 +53,11 @@ function health(res) {
 
 function serveStatic(res, path) {
   // Same layout as the GitHub Pages build: public/ at the root, plus /lib and /data.
-  const m = path.match(/^\/(lib|data)\//);
-  const dir = m ? join(ROOT, m[1]) : join(ROOT, 'public');
-  const file = normalize(join(m ? ROOT : dir, path === '/' ? 'index.html' : path));
+  // /vendor is the in-browser vision runtime (npm i --no-save @huggingface/transformers@3).
+  const m = path.match(/^\/(lib|data|vendor)\//);
+  const VENDOR = join(ROOT, 'node_modules/@huggingface/transformers/dist');
+  const dir = !m ? join(ROOT, 'public') : m[1] === 'vendor' ? VENDOR : join(ROOT, m[1]);
+  const file = m?.[1] === 'vendor' ? normalize(join(VENDOR, path.slice('/vendor/'.length))) : normalize(join(m ? ROOT : dir, path === '/' ? 'index.html' : path));
   if (!file.startsWith(dir) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); return res.end('Not found'); }
   res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
   createReadStream(file).pipe(res);

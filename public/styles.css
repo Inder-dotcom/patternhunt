@@ -149,3 +149,4 @@ dialog p,dialog small{color:var(--mute);font-size:13px}
 dialog label{display:block;font-weight:600;font-size:14px;margin-top:14px}
 dialog input{display:block;width:100%;margin-top:5px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:15px}
 dialog .row{display:flex;gap:8px;margin-top:18px}
+.score.seen{box-shadow:0 0 0 1.5px var(--accent, #d7ff3a) inset}

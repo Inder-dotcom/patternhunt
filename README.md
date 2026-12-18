@@ -1,6 +1,6 @@
 # Patternhunt
 
-Type a precise ask, get **real GIFs, videos and shots** of that exact interaction, ranked by how well they match. No LLM calls: query understanding and ranking run locally, and every source is a free API.
+Type a precise ask, get **real GIFs, videos and shots** of that exact interaction, fetched live from where it was built and shipped, then checked by a vision model in your browser. No LLM calls: understanding, ranking and vision all run locally, and every source is a free API.
 
 !["flagship ai interaction patterns" on the live site](docs/screenshot.png)
 
@@ -12,64 +12,43 @@ npm run demo         # offline demo with mocked APIs
 npm test
 ```
 
-## Sources
+## How a hunt works
 
-| Source | Key | What it adds |
+Every search is live. Nothing comes from a pre-built library.
+
+1. **Understand the ask** (`lib/intent.js`, local, instant). The ask is mapped onto about 100 UI patterns (`lib/taxonomy.js`), each with the ways people say it ("cmd k menu" means command palette).
+   - Broad words expand to several patterns: "AI" covers chat, agent runs, copilot panels, inline suggestions, prompt boxes, voice and generative UI. "Fintech", "overlays" and "auth" work the same way.
+   - Platform words narrow the search: iOS → Swift, Android → Kotlin, Flutter → Dart.
+   - Style words (dark, glass, premium) and "flagship" are boosts, `-word` excludes, and the remaining words boost results.
+2. **Fetch live, in parallel.** Each source is searched in the user's own words for the pattern:
+   - **GitHub · shipped PRs:** merged pull requests whose title names the pattern. Product teams (Zed, Ghostty, PostHog, Payload, Expensify, Godot…) attach screenshots and screen recordings of the exact UI they shipped.
+   - **GitHub · implementations:** repositories that implement the pattern, with the demo GIF, video or screenshot from their README.
+   - **Reddit** design and dev subreddits, plus **YouTube** and **Vimeo** when keys are set.
+3. **Rank on the text** (`lib/rank.js`). In Strict mode, every pattern in the ask must be named by the item itself, in its title or its repo or channel, not just mentioned in passing. Everyday words that are also pattern names ("toast", "card", "map") count only next to UI words. Templates, kits, tutorials and game mods are dropped. Ties go to motion, engagement, recency and shipped work.
+4. **Check the pixels** (`public/vision.js`, in the browser). Once results show, a small open vision model (MobileCLIP, 45 MB, downloaded once and cached) looks at each image in a Web Worker:
+   - Images that aren't interfaces are hidden: photos, games, code dumps and diagrams.
+   - Images that look more like the asked pattern move up.
+   - The vision check chip shows its progress, and a highlighted score means the image has been checked.
+   - Images reach the model through the wsrv.nl resizer, or directly from hosts that allow it.
+
+The vision prompts are pre-encoded in `public/vision-prompts.json`. Run `node scripts/prompts.mjs` after editing the taxonomy.
+
+## Sources and keys
+
+| Source | Key | Where |
 |---|---|---|
-| Design platform index (`data/design.json`) | `BRAVE_API_KEY` secret | Weekly site-scoped searches for every phrase in `data/seeds.json` on Dribbble, Behance, Pinterest, Awwwards, Mobbin, Godly, Land-book, Lapa Ninja, Refero, Page Flows, Cosmos, Savee, LottieFiles and Codrops |
-| Flagship changelogs & design publications (`data/feeds.json`) | none | Shipped features from Linear, GitHub, Vercel, Figma, Raycast, Cursor, Notion and others, with the video or GIF from each entry |
-| GitHub (pattern crawl) | none in CI | README demo GIFs, videos and screenshots of components and apps that implement each pattern |
-| Are.na | `ARENA_TOKEN` (v3) | Curators' channels; the keyless v2 API was retired |
-| Reddit design subs | optional | Screen recordings and GIFs of real work |
-| Hacker News launches | none | Product launches, unfurled to their og:video or og:image |
-| Brave Search | `BRAVE_API_KEY` | Dribbble and Behance shots (site-scoped image search) plus web video |
-| YouTube | `YOUTUBE_API_KEY` | Product demos (embedded player) |
-| Vimeo | `VIMEO_TOKEN` | Studio motion work |
+| GitHub (PRs + repos) | optional `GITHUB_TOKEN` | Without a token, about 5 hunts a minute per visitor. With a public-read fine-grained token (API keys dialog), about 15 |
+| Reddit | optional | Design and dev subreddits |
+| YouTube | `YOUTUBE_API_KEY` | Google Cloud console → enable "YouTube Data API v3" → API key |
+| Vimeo | `VIMEO_TOKEN` | developer.vimeo.com/apps → token with "public" scope |
+| Brave, Hacker News, changelog feeds | Node server only | `npm start`. Brave needs `BRAVE_API_KEY` |
 
-Copy `.env.example` to `.env` and add the keys you have. Where to get them:
-- YouTube: Google Cloud console → enable "YouTube Data API v3" → Credentials → API key
-- Brave: api-dashboard.search.brave.com → free plan
-- Vimeo: developer.vimeo.com/apps → new app → generate a token with "public" scope
-- Reddit: reddit.com/prefs/apps → "script" app
+On GitHub Pages the hunt runs in the visitor's browser. Keys entered under **API keys** stay in that browser and go straight to each API. `.github/workflows/pages.yml` runs the tests and a live smoke test (`scripts/smoke.mjs`), adds the vision runtime (`@huggingface/transformers`, served from the site itself), and deploys.
 
-`/api/health` shows which sources and feeds are live.
-
-## The pattern model
-
-Keyword matching can't tell a kanban board from a cookbook post that says "board", so results are ranked by what the media shows.
-
-1. `data/taxonomy.json` lists about 100 UI patterns (command palette, empty state, kanban, toast…) and style modifiers, each with aliases.
-2. `scripts/crawl-patterns.mjs` finds repositories that implement each pattern and pulls the demo GIFs, videos and screenshots from their READMEs. Every item remembers which pattern it was found for.
-3. `scripts/embed.mjs` runs open CLIP weights (`Xenova/clip-vit-base-patch16`) over every image, GIF middle frame and video frame. The images come from the crawl, the feed index and the design-platform index. CLIP scores each one against every pattern, and against "app screenshot" vs "photo, art, food…".
-4. The browser maps the ask onto patterns, then ranks items on three things: how strongly the pixels match the pattern compared with other images and with the image's other labels, what the title says, and which pattern the item was crawled for. Items that aren't interfaces are dropped. No model is downloaded in the browser.
-
-`.github/workflows/model.yml` rebuilds this daily (the crawl runs weekly, and embeddings are cached per URL) and prints `scripts/eval-model.mjs` precision on reference asks.
-
-## How it stays on-brief
-
-1. **Brief.** The ask is parsed into *must-match concepts* (each with a synonym set: "command palette" also matches cmd+k, command menu, ⌘K…), *boosts* (domain, platform, motion), a *quality tier* ("flagship", "enterprise-grade", "cutting-edge") and *excludes*.
-2. **Gate.** Strict mode: a result must hit **every** concept, and templates, UI kits, tutorials and listicles are dropped. Balanced: 60% of concepts. Explore: any concept.
-3. **Rank.** Concept coverage (title > curator context > description), then: top-tier product mentions and shipped work (when the tier is set), real motion over stills, engagement (views, saves, points), recency, and source quality.
-4. **Dedupe.** The same media, URL or title is shown once across all sources.
-
-Query syntax: `"exact phrase"` forces a concept; `-word` excludes it.
-
-## Speed
-
-Sources run in parallel and results stream in as each one returns (most land within a second). Hunts are cached for 20 minutes, API responses for hours, and unfurled pages for a day. The Brave free tier allows 1 request per second, so its 3 calls take about 2 seconds.
-
-## Hosted build (GitHub Pages)
-
-`.github/workflows/pages.yml` runs on every push and every 6 hours. It:
-1. Runs the unit tests.
-2. Crawls the changelogs into `data/index.json`.
-3. Runs `scripts/smoke.mjs` against the real APIs and prints the top results for sample searches.
-4. Deploys `site/`.
-
-On Pages the hunt runs in the visitor's browser. Changelogs, Are.na and Reddit work without keys; YouTube and Vimeo use keys entered under **API keys**, which stay in that browser. Brave (Dribbble/Behance) and Hacker News need the Node server. Add `YOUTUBE_API_KEY`, `BRAVE_API_KEY` or `VIMEO_TOKEN` as repository secrets to include them in the CI smoke test.
+Query syntax: `"exact phrase"` forces words, `-word` excludes.
 
 ## Notes
 
 - Media is hotlinked with `referrerpolicy=no-referrer`. Anything that fails to load is removed rather than shown broken.
-- Add or remove changelog feeds in `data/feeds.json`; unreachable ones show up in the startup log.
+- Changelog feeds for the Node server are in `data/feeds.json`.
 - `artifact/index.html` is the earlier Claude-hosted version (Claude web search, no media).

@@ -31,6 +31,9 @@ globalThis.__PH_ENV = keys;
 const MODE = fetch('api/health').then(r => (r.ok ? r.json() : null)).catch(() => null);
 let staticLib = null;
 const loadStatic = () => (staticLib ||= import('./lib/static.js'));
+let visionLib = null, rankLib = null;
+const loadVision = () => (visionLib ||= import('./vision.js'));
+const loadRank = () => (rankLib ||= import('./lib/rank.js'));
 
 const S = {
   items: [], byId: new Map(), run: 0, plan: null, sources: [], status: {}, busy: false, es: null, startedAt: 0, doneInfo: null,
@@ -123,7 +126,7 @@ const year = d => { const t = Date.parse(d || ''); return Number.isNaN(t) ? '' :
 function mediaKind(it) { return it.media.type === 'embed' ? 'video' : it.media.type; }
 function visible() {
   const f = S.f, q = f.text.toLowerCase();
-  const r = S.items.filter(it => !it.broken
+  const r = S.items.filter(it => !it.broken && !it.rejected
     && (f.media === 'all' || mediaKind(it) === f.media)
     && (!f.sources.size || f.sources.has(it.source))
     && (!f.origins.size || f.origins.has(it.origin))
@@ -181,22 +184,27 @@ function renderBrief() {
   const p = S.plan, el = $('#brief');
   if (!p) { el.hidden = true; return; }
   el.hidden = false;
-  const r = S.read?.slots?.length || S.read?.mods?.length ? S.read : null;
-  const slotTag = sl => h('span', { class: 'tag must', title: sl.join(' · '), text: sl.length > 3 ? `${sl.slice(0, 3).join(' · ')} +${sl.length - 3}` : sl.join(' · ') });
+  const slotTag = sl => h('span', { class: 'tag must', title: `Any of: ${sl.names.join(' · ')}`, text: sl.group ? `${sl.said}: ${sl.names.slice(0, 3).join(' · ')}${sl.names.length > 3 ? ` +${sl.names.length - 3}` : ''}` : sl.names[0] });
   el.replaceChildren(...[
-    r ? h('div', { class: 'grp', title: `Ranked by what each image shows (CLIP), across ${r.n} indexed shots, GIFs and videos` }, 'Pattern', (r.slots.length ? r.slots : r.mods.map(x => [x])).map(slotTag)) : null,
-    r && r.slots.length && r.mods.length ? h('div', { class: 'grp' }, 'Leaning', r.mods.map(x => h('span', { class: 'tag', text: x }))) : null,
-    !r && p.hard.length ? h('div', { class: 'grp' }, 'Must match', p.hard.map(g => h('span', { class: 'tag must', title: `Any of: ${g.syn.join(', ')}`, text: g.name }))) : null,
-    p.soft.length ? h('div', { class: 'grp' }, 'Boosts', p.soft.map(g => h('span', { class: 'tag', text: g.name }))) : null,
-    p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts top-tier products and shipped work; penalises concepts, kits and templates', text: 'Flagship bar' })) : null,
+    p.slots.length ? h('div', { class: 'grp' }, 'Pattern', p.slots.map(slotTag)) : p.rest.length ? h('div', { class: 'grp' }, 'Must match', p.rest.map(w => h('span', { class: 'tag must', text: w }))) : null,
+    p.slots.length && p.rest.length ? h('div', { class: 'grp' }, 'Boosts', p.rest.map(w => h('span', { class: 'tag', text: w }))) : null,
+    p.platform || p.mods.length ? h('div', { class: 'grp' }, 'Leaning', [p.platform, ...p.mods].filter(Boolean).map(x => h('span', { class: 'tag', text: x }))) : null,
+    p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts shipped work from real products; penalises templates and kits', text: 'Flagship bar' })) : null,
     p.media.length ? h('div', { class: 'grp' }, 'Prefers', p.media.map(m => h('span', { class: 'tag', text: m }))) : null,
     p.not.length ? h('div', { class: 'grp' }, 'Excludes', p.not.map(n => h('span', { class: 'tag not', text: n }))) : null,
-    r ? null : h('div', { class: 'grp', title: p.queries.join(' | ') }, `${p.queries.length} search phrasings`),
   ].filter(Boolean));
 }
 
+function visionChip() {
+  if (!S.vis) return null;
+  const { done, total } = S.vis.progress();
+  if (!total) return null;
+  const st = S.visErr ? 'err' : done >= total ? 'ok' : 'run';
+  return h('span', { class: `src ${st}`, title: 'Each image is checked in your browser by an open vision model (MobileCLIP): is it an interface, and does it look like the pattern you asked for?' },
+    h('i'), 'Vision check', h('b', { text: `${done}/${total}` }), S.rejectedN ? h('span', { text: `${S.rejectedN} not UI, hidden` }) : null);
+}
 function renderSources() {
-  $('#sources').replaceChildren(...S.sources.map(s => {
+  $('#sources').replaceChildren(visionChip() || '', ...S.sources.map(s => {
     const st = S.status[s.key] || {};
     const cls = !s.enabled ? 'off' : st.state || '';
     const label = !s.enabled ? (staticLib ? "needs key" : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : '';
@@ -226,16 +234,17 @@ function hunt(q) {
   history.replaceState(null, '', url);
   for (const it of S.items) it.el?.remove();
   S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null;
+  S.vis?.stop(); S.vis = null; S.rejectedN = 0; S.visErr = null;
+  const strictness = S.strict;
   S.f.sources.clear(); S.f.origins.clear(); S.f.text = ''; $('#fText').value = '';
   S.startedAt = Date.now();
   setBusy(true); render();
   clearInterval(tick); tick = setInterval(() => renderStat(visible().length), 200);
   const on = {
-    plan: d => { S.plan = d; S.read = null; renderBrief(); },
-    read: d => { S.read = d; renderBrief(); },
+    plan: d => { S.plan = d; renderBrief(); startVision(d, strictness, run); },
     sources: d => { S.sources = d; renderSources(); },
     status: d => { S.status[d.key] = d; renderSources(); },
-    items: d => { for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); } render(); },
+    items: d => { for (const it of d) if (!S.byId.has(it.id)) { S.byId.set(it.id, it); S.items.push(it); } render(); S.vis?.add(d); },
     done: d => { S.doneInfo = d; finish(); },
   };
   const run = ++S.run;
@@ -252,6 +261,28 @@ function hunt(q) {
         .catch(() => { if (run === S.run) finish(); });
     }
   });
+}
+// Vision runs in a worker after results land and re-ranks them as checks come back.
+async function startVision(intent, strictness, run) {
+  const V = await loadVision().catch(() => null);
+  if (!V?.supported() || run !== S.run || !intent) return;
+  const { withVision } = await loadRank();
+  S.vis = V.session(intent, results => {
+    if (run !== S.run && S.run !== run + 1) return; // finish() bumps run once
+    let rejected = 0;
+    for (const [id, v] of results) {
+      const it = S.byId.get(id);
+      if (!it) continue;
+      const r = withVision({ ...it, score: it.base ?? it.score }, v, strictness);
+      it.rejected = !r; if (!r) { rejected++; continue; }
+      it.score = r.score; it.vision = v;
+      const b = it.el?.querySelector('.score');
+      if (b) { b.textContent = it.score; b.title = `Match to your brief · text ${it.base}${v.match != null ? ` · looks ${v.match >= 0 ? '+' : ''}${v.match.toFixed(1)}σ like the pattern` : ''} · UI ${Math.round(v.ui * 100)}%`; b.classList.add('seen'); }
+    }
+    S.rejectedN = rejected;
+    render(); renderSources();
+  });
+  S.vis.add(S.items);
 }
 function finish() {
   S.run++;
@@ -290,7 +321,7 @@ $('#lbNext').onclick = () => stepLb(1);
 $('#lbPin').onclick = () => lbItem && togglePin(lbItem);
 $('#lbSimilar').onclick = () => {
   if (!lbItem) return;
-  const base = S.plan?.hard?.map(g => g.name).join(' ') || '';
+  const base = S.plan?.slots?.map(s => s.said).join(' ') || S.plan?.rest?.join(' ') || '';
   const extra = lbItem.brand || (lbItem.why || []).find(w => !base.includes(w)) || '';
   closeLb(); hunt(`${base} ${extra}`.trim());
 };
@@ -365,10 +396,11 @@ MODE.then(async health => {
   }
   if (!S.sources.length) { S.sources = health.sources; renderSources(); }
 });
-$('#keysBtn').onclick = () => { $('#kYt').value = keys.YOUTUBE_API_KEY || ''; $('#kVimeo').value = keys.VIMEO_TOKEN || ''; $('#keys').showModal(); };
+$('#keysBtn').onclick = () => { $('#kGh').value = keys.GITHUB_TOKEN || ''; $('#kYt').value = keys.YOUTUBE_API_KEY || ''; $('#kVimeo').value = keys.VIMEO_TOKEN || ''; $('#keys').showModal(); };
 $('#keys').addEventListener('close', async () => {
   if ($('#keys').returnValue !== 'save') return;
   for (const k of Object.keys(keys)) delete keys[k]; // same object the sources read
+  if ($('#kGh').value.trim()) keys.GITHUB_TOKEN = $('#kGh').value.trim();
   if ($('#kYt').value.trim()) keys.YOUTUBE_API_KEY = $('#kYt').value.trim();
   if ($('#kVimeo').value.trim()) keys.VIMEO_TOKEN = $('#kVimeo').value.trim();
   try { localStorage.setItem('ph.keys', JSON.stringify(keys)); } catch {}

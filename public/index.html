@@ -94,7 +94,9 @@
 <dialog id="keys">
   <form method="dialog" id="keysForm">
     <h2>API keys</h2>
-    <p>Optional. Without them you still get changelogs, Are.na and Reddit. Keys stay in this browser only and go straight to each API.</p>
+    <p>Optional. Without them you still get live GitHub (shipped PRs and implementations) and Reddit. Keys stay in this browser only and go straight to each API.</p>
+    <label>GitHub token <input id="kGh" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+    <small>github.com/settings/tokens → fine-grained, public repositories read-only. Raises GitHub search from 5 to 15 hunts a minute.</small>
     <label>YouTube Data API key <input id="kYt" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>
     <small>Google Cloud console → enable “YouTube Data API v3” → Credentials → API key. Free: about 95 hunts a day. Restrict it to this site’s address.</small>
     <label>Vimeo access token <input id="kVimeo" autocomplete="off" spellcheck="false"></label>
