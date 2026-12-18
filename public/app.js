@@ -195,7 +195,7 @@ const waiting = () => S.sources.filter(s => s.lazy && s.enabled);
 function renderMore() {
   const w = waiting(), el = $('#after');
   const show = !S.busy && !!S.items.length && !!w.length && !!S.huntState;
-  if (!show && !S.widening) { el.replaceChildren(); return; }
+  if (!show && !S.widening) { el.replaceChildren(...(S.widerNote ? [h('p', { class: 'widernote', text: S.widerNote })] : [])); return; }
   let b = el.querySelector('button.wider');
   if (!b) { b = h('button', { class: 'btn wider', type: 'button', onclick: () => wider() }); el.replaceChildren(b); }
   b.disabled = S.widening;
@@ -299,7 +299,7 @@ function hunt(q) {
   history.replaceState(null, '', url);
   for (const it of S.items) it.el?.remove();
   S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null; S.reading = false;
-  S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.like = null;
+  S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.widerNote = ''; S.like = null;
   S.vis?.stop(); S.vis = null; S.rejectedN = 0; S.visErr = null;
   const strictness = S.strict;
   S.f.sources.clear(); S.f.origins.clear(); S.f.text = ''; $('#fText').value = '';
@@ -348,6 +348,11 @@ async function wider(only) {
   }, { only: keys, state: S.huntState, timeout: 15000 }).catch(() => null);
   if (S.run !== run) return;
   if (d && S.doneInfo) S.doneInfo = { ...S.doneInfo, total: S.doneInfo.total + d.total, kept: S.doneInfo.kept + d.kept, ms: S.doneInfo.ms + d.ms };
+  // Say what it found, or why it found nothing.
+  const st = keys.map(k => S.status[k] || {}), capped = st.filter(x => /budget/i.test(x.error || '')).length, failed = st.filter(x => x.state === 'err').length - capped;
+  S.widerNote = !d ? 'Search wider failed: try again.'
+    : `Searched ${keys.length} more ${keys.length === 1 ? 'source' : 'sources'}: ${d.kept ? `${d.kept} new ${d.kept === 1 ? 'match' : 'matches'}` : 'no new matches'}`
+      + (capped ? `. ${capped} at today's free search limit (cached asks still work; it resets at midnight UTC)` : '') + (failed ? `. ${failed} didn't answer` : '') + '.';
   S.widening = false; render();
 }
 // Vision runs in a worker after results land and re-ranks them as checks come back.

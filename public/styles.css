@@ -110,6 +110,7 @@ body.size-s .acts .like{display:none}
 .after:empty{padding:0 0 60px}
 .btn.wider{border-radius:999px;padding:10px 20px}
 .btn.wider:disabled{opacity:.6;cursor:progress}
+.widernote{color:var(--mute,#888);font-size:13px;text-align:center;margin:6px 0}
 .likepill{display:inline-flex;align-items:center;gap:8px;background:var(--acc);color:var(--acc-ink);border-radius:999px;padding:3px 4px 3px 3px;font-weight:700;font-size:12.5px}
 .likepill img{width:26px;height:26px;border-radius:50%;object-fit:cover}
 .likepill button{border:0;background:rgba(0,0,0,.14);color:inherit;border-radius:50%;width:22px;height:22px;line-height:1;font-size:15px;padding:0}
