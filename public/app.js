@@ -280,7 +280,7 @@ function renderStat(n) {
   const copies = live.length - shown.length, d = S.doneInfo;
   const checking = S.items.filter(i => !i.broken && !i.rejected && !i.held && waits(i)).length;
   $('#stat').replaceChildren(
-    h('span', {}, h('b', { text: n }), ` shown of ${shown.length} on-brief · ${vids} video · ${gifs} GIF · ${shown.length - vids - gifs} image${copies ? ` · ${copies} copies merged` : ''}${checking ? ` · ${checking} being checked` : ''}`),
+    h('span', {}, h('b', { text: n }), ` shown of ${shown.length} on-brief · ${vids} video · ${gifs} GIF · ${shown.length - vids - gifs} image${copies ? ` · ${copies} ${copies === 1 ? 'copy' : 'copies'} merged` : ''}${checking ? ` · ${checking} being checked` : ''}`),
     S.like ? likePill() : S.probe ? probePill() : '',
     h('span', { text: S.busy ? `Searching… ${((Date.now() - S.startedAt) / 1000).toFixed(1)}s` : S.widening ? 'Searching wider…' : d ? `${d.total} scanned, ${d.kept} kept in ${(d.ms / 1000).toFixed(1)}s${d.cached ? ' (cached)' : ''}` : '' }),
   );
@@ -469,7 +469,7 @@ function renderSources() {
   const later = S.huntState ? waiting().filter(s => !st(s.key)).length : 0;
   sum.className = `srcsum ${run || S.busy || S.widening ? 'run' : err.length && !ok ? 'err' : 'ok'}`;
   const txt = S.reading && !S.plan ? 'Reading your ask…'
-    : run || (S.busy && !started.length) ? `Searching ${started.length || 'the'} sources live${ok ? ` · ${ok} answered` : ''}`
+    : run || (S.busy && !started.length) ? `Searching ${started.length || 'the'} ${started.length === 1 ? 'source' : 'sources'} live${ok ? ` · ${ok} answered` : ''}`
     : `${ok} ${ok === 1 ? 'source' : 'sources'} searched live${err.length ? ` · ${err.length} didn't answer${capped ? ` (${capped} at today's free limit)` : ''}` : ''}${later ? ` · ${later} more on Search wider` : ''}`;
   const t = sum.querySelector('.txt');
   if (t.textContent !== txt) t.textContent = txt;
