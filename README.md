@@ -2,7 +2,7 @@
 
 Type a precise ask, get **the exact pattern at the craft bar**: real screens, shots, GIFs and videos, searched live where designers keep their best references. That means screens from shipped apps (Mobbin, Page Flows, Refero), designers' boards (Pinterest, Savee, Cosmos, Are.na), shots (Dribbble, Behance) and award galleries (Awwwards, Godly, Land-book), plus the PRs where product teams shipped it. Results are checked by a vision model in your browser. No LLM calls: understanding, ranking and vision all run locally, and every source is free.
 
-!["flagship ai interaction patterns" on the live site](docs/screenshot.png)
+!["ai patterns for suggestions in chat" on the live site](docs/screenshot.png)
 
 **Live:** https://inder-dotcom.github.io/patternhunt/
 
