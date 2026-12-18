@@ -1,12 +1,31 @@
-// Dribbble + Behance live search for the hosted site, via Tavily (free: 1,000 searches a month,
-// no card; set TAVILY_API_KEY) or the Brave Search API (BRAVE_API_KEY).
-// Neither platform offers a public search API, and Brave can't be called from a browser (no CORS,
-// and the key must stay secret), so this Cloudflare Worker (free plan) does the call:
-//   GET /design?q=command+palette+ui&sites=dribbble.com,behance.net
-// It holds BRAVE_API_KEY as a Worker secret, answers only the site's own origins, paces calls for
-// Brave's free tier (1/s), and caches each answer at the edge for 12 hours to save quota.
-const SITES = new Set(['dribbble.com', 'behance.net', 'pinterest.com', 'awwwards.com', 'mobbin.com', 'land-book.com', 'lapa.ninja', 'godly.website']);
-const API_DEFAULT = 'https://api.search.brave.com/res/v1/images/search';
+// Patternhunt search proxy: a Cloudflare Worker (free plan) between the site and search APIs.
+// Browsers can't call those APIs (no CORS, and keys must stay secret), so this worker does, for
+// fixed groups of high-craft sources:
+//   boards     Pinterest, Savee, Cosmos: what designers save
+//   shots      Dribbble, Behance: designers' own work
+//   libraries  Mobbin, Refero, Page Flows…: screens captured from shipped apps
+//   galleries  Awwwards, Godly, Land-book, Siteinspire…: award-level websites
+//   web        anywhere (stock-photo sites excluded)
+//
+//   GET /web?q=onboarding+ui&group=boards  → { q, group, items: [{ src, desc, site, page, title }] }
+//   GET /design?q=…&sites=dribbble.com,…   → the earlier per-site shape, still served
+//
+// Search runs on Tavily (free: 1,000 searches a month, TAVILY_API_KEY) or Brave (BRAVE_API_KEY).
+// The worker answers only the site's own origins, caches every answer at the edge for 12 hours,
+// and stops paid-for calls past a daily budget (DAILY_SEARCHES, default 40) so the monthly
+// allowance can't be drained in a day. Cached answers keep working past the budget.
+const GROUPS = {
+  boards: ['pinterest.com', 'savee.com', 'savee.it', 'cosmos.so'],
+  shots: ['dribbble.com', 'behance.net'],
+  libraries: ['mobbin.com', 'refero.design', 'pageflows.com', 'screensdesign.com', 'nicelydone.club', 'saasinterface.com', 'uxarchive.com'],
+  galleries: ['awwwards.com', 'godly.website', 'land-book.com', 'siteinspire.com', 'minimal.gallery', 'lapa.ninja', 'onepagelove.com', 'saaspo.com', 'cssdesignawards.com', 'httpster.net', 'refero.design'],
+  web: [],
+};
+const SITES = new Set(Object.values(GROUPS).flat());
+// Never useful as interface inspiration: stock photography and template marketplaces.
+const EXCLUDE = ['shutterstock.com', 'istockphoto.com', 'gettyimages.com', 'alamy.com', 'dreamstime.com', 'depositphotos.com', '123rf.com', 'vecteezy.com', 'freepik.com', 'stock.adobe.com', 'canva.com', 'themeforest.net', 'envato.com', 'creativemarket.com', 'pngtree.com', 'pngwing.com'];
+const TAVILY_DEFAULT = 'https://api.tavily.com/search';
+const BRAVE_DEFAULT = 'https://api.search.brave.com/res/v1/images/search';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function corsFor(req, env) {
@@ -19,39 +38,71 @@ const json = (body, status, headers, maxAge = 0) => new Response(JSON.stringify(
   status, headers: { 'content-type': 'application/json', 'cache-control': maxAge ? `public, max-age=${maxAge}` : 'no-store', ...headers },
 });
 
+/** Which source an image belongs to, by its host: i.pinimg.com is Pinterest, cdn.dribbble.com Dribbble. */
+function siteOf(u, sites) {
+  let h = '';
+  try { h = new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; }
+  if (/(^|\.)pinimg\.com$/.test(h)) return 'pinterest.com';
+  for (const s of sites) {
+    const brand = s.split('.')[0];
+    if (h === s || h.endsWith(`.${s}`) || (brand.length > 4 && h.includes(brand))) return s;
+  }
+  return sites.length ? '' : h.split('.').slice(-2).join('.');
+}
+const words = s => new Set(String(s || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []);
+function overlap(a, b) {
+  const A = words(a), B = words(b);
+  if (!A.size || !B.size) return 0;
+  let n = 0; for (const w of A) if (B.has(w)) n++;
+  return n / Math.min(A.size, B.size);
+}
+
+/** One Tavily search over a group: its images (with descriptions), each tied to the page it most likely came from. */
+async function tavily(q, sites, env) {
+  const body = { query: q, search_depth: 'basic', max_results: 20, include_images: true, include_image_descriptions: true };
+  if (sites.length) body.include_domains = sites; else body.exclude_domains = EXCLUDE;
+  const r = await fetch(env.TAVILY_URL || TAVILY_DEFAULT, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.TAVILY_API_KEY}` }, body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`tavily ${r.status}`);
+  const d = await r.json();
+  const pages = (d.results || []).map(p => ({ url: p.url, title: p.title || '', text: `${p.title || ''} ${String(p.content || '').slice(0, 400)}`, site: siteOf(p.url, sites) }));
+  const out = [];
+  for (const im of d.images || []) {
+    const src = typeof im === 'string' ? im : im.url, desc = typeof im === 'string' ? '' : im.description || '';
+    if (!src || EXCLUDE.some(x => src.includes(x))) continue;
+    const site = siteOf(src, sites);
+    if (sites.length && !site) continue;
+    let page = null, best = 0.25;
+    for (const p of pages) if (!site || p.site === site) { const o = overlap(desc, p.text); if (o > best) { best = o; page = p; } }
+    out.push({ src, desc, site, page: page?.url || null, title: page?.title || '' });
+  }
+  return out;
+}
+
+/** Brave image search, one call per site, paced for its one-request-a-second limit. */
 async function brave(q, site, env) {
-  const url = `${env.BRAVE_IMAGES_URL || API_DEFAULT}?q=${encodeURIComponent(`${q} site:${site}`)}&count=${+env.BRAVE_COUNT || 40}&safesearch=strict`;
+  const url = `${env.BRAVE_IMAGES_URL || BRAVE_DEFAULT}?q=${encodeURIComponent(site ? `${q} site:${site}` : q)}&count=${+env.BRAVE_COUNT || 40}&safesearch=strict`;
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await fetch(url, { headers: { 'x-subscription-token': env.BRAVE_API_KEY, accept: 'application/json' } });
     if (r.status === 429 && attempt === 0) { await sleep(1100); continue; }
     if (!r.ok) throw new Error(`brave ${r.status}`);
     const d = await r.json();
-    // Only what the site renders: page, image, size, title.
     return (d.results || []).map(x => ({ title: x.title, url: x.url, description: x.description || '', properties: { url: x.properties?.url, width: x.properties?.width, height: x.properties?.height }, thumbnail: { src: x.thumbnail?.src } }));
   }
   throw new Error('brave 429');
 }
 
-const TAVILY_DEFAULT = 'https://api.tavily.com/search';
-const siteOf = u => { try { const h = new URL(u).hostname; return h.includes('dribbble') ? 'dribbble.com' : h.includes('behance') ? 'behance.net' : h.replace(/^www\./, ''); } catch { return ''; } };
-
-/** One Tavily call for all sites (1 credit): pages, plus the images it found on them, filed by site. */
-async function tavily(q, sites, env) {
-  const r = await fetch(env.TAVILY_URL || TAVILY_DEFAULT, {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.TAVILY_API_KEY}` },
-    body: JSON.stringify({ query: q, search_depth: 'basic', max_results: 20, include_domains: sites, include_images: true, include_image_descriptions: true }),
-  });
-  if (!r.ok) throw new Error(`tavily ${r.status}`);
-  const d = await r.json();
-  const pages = d.results || [], out = Object.fromEntries(sites.map(s => [s, []]));
-  for (const im of d.images || []) {
-    const src = typeof im === 'string' ? im : im.url, desc = typeof im === 'string' ? '' : im.description || '';
-    const site = sites.find(s => siteOf(src) === s || src.includes(s.split('.')[0]));
-    if (!site) continue;
-    const page = pages.find(p => siteOf(p.url) === site && desc && p.title && desc.toLowerCase().includes(p.title.toLowerCase().slice(0, 20))) || null;
-    out[site].push({ title: page?.title || desc.slice(0, 120) || q, url: page?.url || src, description: desc, properties: { url: src }, thumbnail: { src } });
-  }
-  return out;
+/** Spends one search from today's budget, or says the budget is used up. Counted per edge location. */
+async function spend(env, cache) {
+  const cap = env.DAILY_SEARCHES == null ? 40 : +env.DAILY_SEARCHES;
+  if (!cap) return true;
+  const key = new Request(`https://cache.patternhunt/budget/${new Date().toISOString().slice(0, 10)}`);
+  const hit = await cache.match(key);
+  const used = hit ? +(await hit.text()) || 0 : 0;
+  if (used >= cap) return false;
+  await cache.put(key, new Response(String(used + 1), { headers: { 'cache-control': 'public, max-age=90000' } }));
+  return true;
 }
 
 export default {
@@ -60,31 +111,44 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors.headers });
     if (!cors.ok) return json({ error: 'origin not allowed' }, 403, cors.headers);
     const url = new URL(req.url);
-    if (url.pathname !== '/design' || req.method !== 'GET') return json({ error: 'not found' }, 404, cors.headers);
+    if (!['/web', '/design'].includes(url.pathname) || req.method !== 'GET') return json({ error: 'not found' }, 404, cors.headers);
     if (!env.TAVILY_API_KEY && !env.BRAVE_API_KEY) return json({ error: 'TAVILY_API_KEY not set on the worker' }, 503, cors.headers);
     const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
-    const sites = [...new Set((url.searchParams.get('sites') || 'dribbble.com,behance.net').split(','))].filter(s => SITES.has(s)).sort().slice(0, 3);
-    if (q.length < 2 || !sites.length) return json({ error: 'bad request' }, 400, cors.headers);
+    if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);
+    const web = url.pathname === '/web';
+    const group = url.searchParams.get('group') || 'web';
+    if (web && !(group in GROUPS)) return json({ error: 'unknown group' }, 400, cors.headers);
+    const sites = web ? GROUPS[group] : [...new Set((url.searchParams.get('sites') || 'dribbble.com,behance.net').split(','))].filter(s => SITES.has(s)).sort().slice(0, 3);
+    if (!web && !sites.length) return json({ error: 'bad request' }, 400, cors.headers);
 
-    // One cache entry per (query, sites), shared by every visitor.
-    const key = new Request(`https://cache.patternhunt/design?q=${encodeURIComponent(q)}&sites=${sites.join(',')}`);
+    // One cache entry per question, shared by every visitor.
+    const key = new Request(`https://cache.patternhunt${url.pathname}?q=${encodeURIComponent(q)}&${web ? `group=${group}` : `sites=${sites.join(',')}`}&v=2`);
     const cache = caches.default;
     const hit = await cache.match(key);
     if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
+    if (!(await spend(env, cache))) return json({ error: 'daily search budget used up: cached searches still work, new ones resume tomorrow' }, 429, cors.headers);
 
-    let results = {}, errors = {};
-    if (env.TAVILY_API_KEY) {
-      try { results = await tavily(q, sites, env); } catch (e) { errors.tavily = String(e.message || e); }
+    let body;
+    if (web) {
+      if (!env.TAVILY_API_KEY) return json({ error: 'site groups need TAVILY_API_KEY' }, 503, cors.headers);
+      try { body = { q, group, items: await tavily(q, sites, env) }; } catch (e) { return json({ error: String(e.message || e) }, 502, cors.headers); }
     } else {
-    const gap = env.BRAVE_GAP_MS == null ? 1050 : +env.BRAVE_GAP_MS;
-    for (const [i, site] of sites.entries()) {
-      if (i && gap) await sleep(gap); // free tier: one request per second
-      try { results[site] = await brave(q, site, env); } catch (e) { errors[site] = String(e.message || e); }
+      const results = Object.fromEntries(sites.map(s => [s, []])), errors = {};
+      if (env.TAVILY_API_KEY) {
+        try {
+          for (const it of await tavily(q, sites, env)) results[it.site]?.push({ title: it.title || it.desc.slice(0, 120) || q, url: it.page || it.src, description: it.desc, properties: { url: it.src }, thumbnail: { src: it.src } });
+        } catch (e) { errors.tavily = String(e.message || e); }
+      } else {
+        const gap = env.BRAVE_GAP_MS == null ? 1050 : +env.BRAVE_GAP_MS;
+        for (const [i, site] of sites.entries()) {
+          if (i && gap) await sleep(gap);
+          try { results[site] = await brave(q, site, env); } catch (e) { errors[site] = String(e.message || e); }
+        }
+      }
+      if (Object.keys(errors).length && !Object.values(results).some(r => r.length)) return json({ error: Object.values(errors)[0], errors }, 502, cors.headers);
+      body = { q, results, errors };
     }
-    }
-    if (!Object.keys(results).length) return json({ error: Object.values(errors)[0] || 'no results', errors }, 502, cors.headers);
-    const body = { q, results, errors };
-    if (!Object.keys(errors).length) ctx.waitUntil(cache.put(key, json(body, 200, {}, 43200)));
+    ctx.waitUntil(cache.put(key, json(body, 200, {}, 43200)));
     return json(body, 200, cors.headers);
   },
 };
