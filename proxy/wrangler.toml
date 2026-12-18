@@ -1,0 +1,6 @@
+# Deployed by .github/workflows/pages.yml when the CLOUDFLARE_API_TOKEN secret exists.
+# ALLOWED_ORIGINS and the BRAVE_API_KEY secret are set by that workflow.
+name = "patternhunt-design"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true

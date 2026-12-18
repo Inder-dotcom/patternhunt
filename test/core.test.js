@@ -237,3 +237,67 @@ test('github: media from PR bodies and READMEs; bare attachment lines are videos
   assert.equal(m.find(x => x.src.includes('2222')).type, 'video');
   assert.ok(!m.some(x => /shields/.test(x.src)));
 });
+
+// ---------- Dribbble/Behance proxy + source ----------
+import worker from '../proxy/worker.js';
+import designSource from '../lib/live/design.js';
+import { designQuery } from '../lib/intent.js';
+
+function fakeBrave(calls) {
+  return async (url, init) => {
+    calls.push({ url: String(url), key: init?.headers?.['x-subscription-token'] });
+    const site = /site%3A([a-z.]+)/.exec(String(url))[1];
+    return new Response(JSON.stringify({ results: [{
+      title: site === 'dribbble.com' ? 'Command Palette – Search UI by Jane on Dribbble' : 'Command Menu Concept :: Behance',
+      url: site === 'dribbble.com' ? 'https://dribbble.com/shots/1-command-palette' : 'https://www.behance.net/gallery/2/command-menu',
+      properties: { url: site === 'dribbble.com' ? 'https://cdn.dribbble.com/userupload/1/file/original.png' : 'https://mir-s3-cdn-cf.behance.net/project_modules/2.png', width: 1600, height: 1200 },
+      thumbnail: { src: 'https://imgs.search.brave.com/x' }, extra: 'dropped',
+    }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+}
+test('proxy: origin allowlist, Brave key stays server-side, both sites, edge cache', async () => {
+  const store = new Map();
+  globalThis.caches = { default: { match: async r => store.get(r.url)?.clone(), put: async (r, res) => { store.set(r.url, res); } } };
+  const calls = [], realFetch = globalThis.fetch;
+  globalThis.fetch = fakeBrave(calls);
+  try {
+    const env = { BRAVE_API_KEY: 'k', ALLOWED_ORIGINS: 'https://me.github.io', BRAVE_GAP_MS: '0' };
+    const waits = [], ctx = { waitUntil: p => waits.push(p) };
+    const req = (o, q = 'command palette ui') => new Request(`https://w.dev/design?q=${encodeURIComponent(q)}&sites=dribbble.com,behance.net,evil.com`, { headers: { origin: o } });
+    assert.equal((await worker.fetch(req('https://other.site'), env, ctx)).status, 403);
+    const r = await worker.fetch(req('https://me.github.io'), env, ctx);
+    assert.equal(r.headers.get('access-control-allow-origin'), 'https://me.github.io');
+    const d = await r.json();
+    assert.deepEqual(Object.keys(d.results).sort(), ['behance.net', 'dribbble.com']);
+    assert.ok(!('extra' in d.results['dribbble.com'][0]), 'only what the site renders');
+    assert.ok(calls.every(c => c.key === 'k' && /site%3A(dribbble\.com|behance\.net)/.test(c.url)));
+    await Promise.all(waits);
+    const again = await worker.fetch(req('https://me.github.io', 'Command  Palette UI'), env, ctx);
+    assert.equal(again.headers.get('x-cache'), 'hit');
+    assert.equal(calls.length, 2, 'second visitor served from cache');
+  } finally { globalThis.fetch = realFetch; delete globalThis.caches; }
+});
+test('design source: designer phrasing, shots labelled by platform', async () => {
+  assert.equal(designQuery(understand('iOS onboarding flow dark')), 'onboarding ios app dark flow ui');
+  const realFetch = globalThis.fetch, calls = [];
+  globalThis.__PH_ENV = { DESIGN_PROXY: 'https://w.dev/' };
+  globalThis.fetch = async (url, init) => {
+    calls.push(String(url));
+    const inner = [];
+    const res = await fakeBrave(inner)(`x?q=site%3Adribbble.com`, init);
+    const b = await res.json(), res2 = await fakeBrave(inner)(`x?q=site%3Abehance.net`, init);
+    return new Response(JSON.stringify({ results: { 'dribbble.com': b.results, 'behance.net': (await res2.json()).results } }), { status: 200 });
+  };
+  const savedEnv = process.env.DESIGN_PROXY;
+  try {
+    process.env.DESIGN_PROXY = 'https://w.dev/';
+    const items = await designSource.search({ intent: understand('command palette') });
+    assert.ok(calls[0].startsWith('https://w.dev/design?q=command%20palette%20ui'));
+    assert.deepEqual(items.map(i => i.source).sort(), ['Behance', 'Dribbble']);
+    assert.equal(items.find(i => i.source === 'Dribbble').title, 'Command Palette – Search UI');
+    assert.equal(items.find(i => i.source === 'Behance').title, 'Command Menu Concept');
+    const ranked = items.map(i => rankScore(i, understand('command palette'))).filter(Boolean);
+    assert.equal(ranked.length, 2, '"Command Menu" is a synonym of command palette');
+    assert.ok(ranked.every(r => r.native && r.sourceKey === 'platform'));
+  } finally { globalThis.fetch = realFetch; delete globalThis.__PH_ENV; if (savedEnv == null) delete process.env.DESIGN_PROXY; else process.env.DESIGN_PROXY = savedEnv; }
+});

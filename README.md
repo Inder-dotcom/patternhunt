@@ -41,11 +41,27 @@ The vision prompts are pre-encoded in `public/vision-prompts.json`. Run `node sc
 | Reddit | optional | Design and dev subreddits |
 | YouTube | `YOUTUBE_API_KEY` | Google Cloud console → enable "YouTube Data API v3" → API key |
 | Vimeo | `VIMEO_TOKEN` | developer.vimeo.com/apps → token with "public" scope |
-| Brave, Hacker News, changelog feeds | Node server only | `npm start`. Brave needs `BRAVE_API_KEY` |
+| Dribbble + Behance | via the search proxy (below) | Live shots from both platforms |
+| Hacker News, changelog feeds | Node server only | `npm start` (the server also searches Dribbble, Behance and Pinterest directly with `BRAVE_API_KEY`) |
 
 On GitHub Pages the hunt runs in the visitor's browser. Keys entered under **API keys** stay in that browser and go straight to each API. `.github/workflows/pages.yml` runs the tests and a live smoke test (`scripts/smoke.mjs`), adds the vision runtime (`@huggingface/transformers`, served from the site itself), and deploys.
 
 Query syntax: `"exact phrase"` forces words, `-word` excludes.
+
+## Dribbble and Behance
+
+Neither platform has a public search API (Dribbble's only lists your own shots, and Behance's is closed to new apps), and both forbid scraping. So shots come from the **Brave Search API**, which indexes them: a site-scoped image search per platform (`command palette ui site:dribbble.com`). Brave can't be called from a browser and its key must stay secret, so the site calls a tiny **Cloudflare Worker** (`proxy/worker.js`, free plan). The worker:
+- holds the Brave key as a Worker secret
+- answers only this site's origin and only allowed hosts (Dribbble, Behance, Pinterest…)
+- spaces its calls about a second apart to stay within Brave's rate limit
+- caches each answer at the edge for 12 hours, shared across visitors
+
+One-time setup, in the repo's **Settings → Secrets and variables → Actions**:
+1. `BRAVE_API_KEY`: api-dashboard.search.brave.com, free plan.
+2. `CLOUDFLARE_API_TOKEN`: dash.cloudflare.com → My Profile → API Tokens → "Edit Cloudflare Workers" template.
+3. `CLOUDFLARE_ACCOUNT_ID`: shown on the Workers & Pages overview page. Open Workers once so your `workers.dev` subdomain exists.
+
+The next Pages build deploys the worker and points the site at it. To host the proxy elsewhere, set the repository variable `DESIGN_PROXY_URL` instead.
 
 ## Notes
 

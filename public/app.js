@@ -26,7 +26,12 @@ const EXAMPLES = [
 // Keys entered in the hosted build (no server) live in this browser only.
 let keys = {};
 try { keys = JSON.parse(localStorage.getItem('ph.keys') || '{}') || {}; } catch {}
-globalThis.__PH_ENV = keys;
+// Sources read one env: the site's config.json (e.g. the Dribbble/Behance proxy URL) plus the visitor's keys.
+const ENV = {}, config = {};
+globalThis.__PH_ENV = ENV;
+const applyEnv = () => { for (const k of Object.keys(ENV)) delete ENV[k]; Object.assign(ENV, config, keys); };
+applyEnv();
+const CONFIG = fetch('config.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({})).then(c => { Object.assign(config, c); applyEnv(); });
 // Server mode when the Node API answers; otherwise (GitHub Pages) run the hunt in the browser.
 const MODE = fetch('api/health').then(r => (r.ok ? r.json() : null)).catch(() => null);
 let staticLib = null;
@@ -207,8 +212,8 @@ function renderSources() {
   $('#sources').replaceChildren(visionChip() || '', ...S.sources.map(s => {
     const st = S.status[s.key] || {};
     const cls = !s.enabled ? 'off' : st.state || '';
-    const label = !s.enabled ? (staticLib ? "needs key" : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : '';
-    return h('span', { class: `src ${cls}`, title: st.error || (s.enabled ? '' : `Set ${s.needs} in .env to enable`) },
+    const label = !s.enabled ? (s.needs === 'DESIGN_PROXY' ? 'not set up' : staticLib ? 'needs key' : `add ${s.needs}`) : st.state === 'ok' ? null : st.state === 'err' ? st.error : st.state === 'run' ? 'searching' : '';
+    return h('span', { class: `src ${cls}`, title: st.error || (s.enabled ? '' : s.needs === 'DESIGN_PROXY' ? 'Dribbble and Behance need the site\'s search proxy: see README, "Dribbble and Behance"' : `Set ${s.needs} in .env to enable`) },
       h('i'), s.name,
       st.state === 'ok' ? h('b', { text: `${st.kept}/${st.found}` }) : null,
       st.ms ? `${(st.ms / 1000).toFixed(1)}s` : null,
@@ -256,7 +261,8 @@ function hunt(q) {
       for (const ev of Object.keys(on)) es.addEventListener(ev, e => on[ev](JSON.parse(e.data)));
       es.addEventListener('error', () => { if (S.busy) finish(); });
     } else {
-      const lib = await loadStatic();
+      const [lib] = await Promise.all([loadStatic(), CONFIG]);
+      if (run !== S.run) return;
       lib.runHunt(q, S.strict, lib.sources, (ev, d) => { if (run === S.run) on[ev](d); }, { timeout: 12000 })
         .catch(() => { if (run === S.run) finish(); });
     }
@@ -391,7 +397,7 @@ renderStrict(); renderSize(); renderBoardCount();
 MODE.then(async health => {
   if (!health) {
     $('#keysBtn').hidden = false;
-    const lib = await loadStatic();
+    const [lib] = await Promise.all([loadStatic(), CONFIG]);
     health = { sources: lib.sources.map(s => ({ key: s.key, name: s.name, enabled: s.enabled(), needs: s.needs })) };
   }
   if (!S.sources.length) { S.sources = health.sources; renderSources(); }
@@ -404,6 +410,7 @@ $('#keys').addEventListener('close', async () => {
   if ($('#kYt').value.trim()) keys.YOUTUBE_API_KEY = $('#kYt').value.trim();
   if ($('#kVimeo').value.trim()) keys.VIMEO_TOKEN = $('#kVimeo').value.trim();
   try { localStorage.setItem('ph.keys', JSON.stringify(keys)); } catch {}
+  applyEnv();
   const lib = await loadStatic();
   S.sources = lib.sources.map(s => ({ key: s.key, name: s.name, enabled: s.enabled(), needs: s.needs }));
   renderSources();
