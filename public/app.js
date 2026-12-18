@@ -47,6 +47,8 @@ const S = {
   f: { media: 'all', sources: new Set(), origins: new Set(), text: '', min: 0, sort: 'score' },
   size: 'm',
 };
+// ?debug exposes the hunt's state to the console (each result's text score, vision check, why hidden).
+if (new URLSearchParams(location.search).has('debug')) window.__ph = S;
 let pins = {};
 try { pins = JSON.parse(localStorage.getItem('ph.pins') || '{}') || {}; } catch {}
 try { S.size = localStorage.getItem('ph.size') || 'm'; S.strict = localStorage.getItem('ph.strict') || 'strict'; } catch {}
@@ -133,7 +135,8 @@ const year = d => { const t = Date.parse(d || ''); return Number.isNaN(t) ? '' :
 function mediaKind(it) { return it.media.type === 'embed' ? 'video' : it.media.type; }
 function visible() {
   const f = S.f, q = f.text.toLowerCase();
-  const r = S.items.filter(it => !it.broken && !it.rejected && !it.dupOf
+  // (A shipped product's picture its page didn't name waits for the vision check to say it looks like the pattern.)
+  const r = S.items.filter(it => !it.broken && !it.rejected && !it.dupOf && !(it.held && !it.vision)
     && (f.media === 'all' || mediaKind(it) === f.media)
     && (!f.sources.size || f.sources.has(it.source))
     && (!f.origins.size || f.origins.has(it.origin))
@@ -170,7 +173,7 @@ function render() {
 }
 
 function renderStat(n) {
-  const live = S.items.filter(i => !i.broken && !i.rejected), shown = live.filter(i => !i.dupOf);
+  const live = S.items.filter(i => !i.broken && !i.rejected && !(i.held && !i.vision)), shown = live.filter(i => !i.dupOf);
   const vids = shown.filter(i => mediaKind(i) === 'video').length, gifs = shown.filter(i => i.media.type === 'gif').length;
   const copies = live.length - shown.length, d = S.doneInfo;
   $('#stat').replaceChildren(
@@ -238,7 +241,7 @@ function visionChip() {
   if (!total) return null;
   const st = S.visErr ? 'err' : done >= total ? 'ok' : 'run';
   return h('span', { class: `src ${st}`, title: 'Each image is checked in your browser by an open vision model (MobileCLIP): is it an interface, and does it look like the pattern you asked for?' },
-    h('i'), 'Vision check', h('b', { text: `${done}/${total}` }), S.rejectedN ? h('span', { text: `${S.rejectedN} not UI, hidden` }) : null);
+    h('i'), 'Vision check', h('b', { text: `${done}/${total}` }), S.rejectedN ? h('span', { text: `${S.rejectedN} off-brief, hidden` }) : null);
 }
 function renderSources() {
   $('#sources').replaceChildren(visionChip() || '', ...S.sources.map(s => {
@@ -360,7 +363,7 @@ function openLb(it) {
   if (m.type === 'embed' && m.provider === 'youtube') node = h('iframe', { src: `https://www.youtube-nocookie.com/embed/${m.id}?autoplay=1&mute=1&rel=0&modestbranding=1`, allow: 'autoplay; fullscreen; picture-in-picture', allowfullscreen: true, title: it.title });
   else if (m.type === 'embed' && m.provider === 'vimeo') node = h('iframe', { src: `https://player.vimeo.com/video/${m.id}?autoplay=1&muted=1`, allow: 'autoplay; fullscreen; picture-in-picture', allowfullscreen: true, title: it.title });
   else if (m.type === 'video') { node = h('video', { src: m.src, controls: true, autoplay: true, loop: true, muted: true, playsinline: true, poster: safe(m.poster) }); node.muted = true; }
-  else node = h('img', { src: m.src, referrerpolicy: 'no-referrer', alt: it.title || '' });
+  else node = h('img', { src: m.full || m.src, referrerpolicy: 'no-referrer', alt: it.title || '' });
   box.replaceChildren(node);
   $('#lbMeta').textContent = [it.source, it.author !== it.source ? it.author : null, year(it.date), it.origin, `match ${it.score}`].filter(Boolean).join(' · ');
   $('#lbTitle').textContent = it.title || '(untitled)';

@@ -513,3 +513,115 @@ test('rank: loose table words from scenes and admin columns do not pass as AI in
   assert.equal(rankScore(pr, intent), null);
   assert.ok(rankScore({ ...pr, title: 'Add AI column that fills every row' }, intent));
 });
+
+test('proxy: products group searches the chosen product sites; page pictures keep the page\'s own words', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches;
+  const puts = [];
+  globalThis.caches = { default: { match: async () => null, put: async (k, r) => puts.push([k.url, r.headers.get('cache-control')]) } };
+  let body;
+  globalThis.fetch = async (url, init) => {
+    body = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      results: [{ url: 'https://www.notion.com/help/autofill', title: 'Notion AI autofill for databases', content: '…',
+        raw_content: '# Autofill\nAdd an AI summary property.\n![AI summary filling every row](/images/autofill.png)\nEach row gets its own summary.\n![Notion logo](https://n.com/notion-logo.png)\n![](https://n.com/tiny.png?w=64)' }],
+      images: [{ url: 'https://images.ctfassets.net/x/table.png', description: 'A Notion database shows an AI summary column filled for each request.' }],
+    }));
+  };
+  const ask = (qs, origin = 'https://a.github.io') => worker.fetch(new Request(`https://w/web?${qs}`, { headers: { origin } }), { TAVILY_API_KEY: 'tk', ALLOWED_ORIGINS: origin }, { waitUntil() {} });
+  try {
+    const d = await (await ask('q=notion+ai+autofill&group=products&sites=www.Notion.com')).json();
+    assert.deepEqual(body.include_domains, ['notion.com']);
+    assert.equal(body.include_raw_content, 'markdown');
+    assert.equal(body.max_results, 6, 'one product: its few best pages');
+    assert.deepEqual(d.items.map(i => i.src), ['https://www.notion.com/images/autofill.png', 'https://images.ctfassets.net/x/table.png'], 'logo and tiny pictures dropped');
+    assert.equal(d.items[0].alt, 'AI summary filling every row');
+    assert.equal(d.items[0].heading, 'Autofill');
+    assert.match(d.items[0].near, /Each row gets its own summary/);
+    assert.equal(d.items[0].title, 'Notion AI autofill for databases');
+    assert.deepEqual(d.pages, [{ url: 'https://www.notion.com/help/autofill', title: 'Notion AI autofill for databases', images: 1 }]);
+    assert.ok(puts.some(([k, cc]) => k.includes('sites=notion.com') && cc === 'public, max-age=604800'), 'kept a week at the edge');
+    assert.equal((await ask('q=x+y&group=products&sites=shutterstock.com')).status, 400, 'stock sites are never searched');
+    assert.equal((await ask('q=x+y&group=products')).status, 400);
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+});
+
+test('page pictures: relative addresses resolved; vector art, small and non-screen pictures left out', async () => {
+  const { pageImages } = await import('../proxy/pages.js');
+  const md = '## Generating summaries\nAI generating a summary per row.\n![AI generating a summary](img/rows.webp)\n![](https://a.com/customer-logos.png)\n![Team avatar](https://a.com/x.png)\n![x](https://a.com/chart.svg)\n![y](https://a.com/_next/image?url=%2Fa.png&w=64)\n<img src="/time-tracking.gif" alt="Time tracking board">';
+  const got = pageImages(md, 'https://a.com/help/ai/');
+  assert.deepEqual(got.map(g => g.src), ['https://a.com/help/ai/img/rows.webp', 'https://a.com/time-tracking.gif']);
+  assert.equal(got[0].heading, 'Generating summaries');
+  assert.equal(got[1].alt, 'Time tracking board');
+});
+
+test('images: the largest size each CDN serves', async () => {
+  const { sharp } = await import('../lib/live/web.js');
+  assert.equal(sharp('https://i.pinimg.com/236x/42/e2/91/42e2.jpg').src, 'https://i.pinimg.com/736x/42/e2/91/42e2.jpg');
+  const d = sharp('https://cdn.dribbble.com/userupload/4383044/file/original-2b3f.png?resize=420x&vertical=center');
+  assert.equal(d.src, 'https://cdn.dribbble.com/userupload/4383044/file/original-2b3f.png?resize=1024x768&vertical=center');
+  assert.equal(d.full, 'https://cdn.dribbble.com/userupload/4383044/file/original-2b3f.png?resize=1600x1200&vertical=center');
+  assert.equal(sharp('https://mir-s3-cdn-cf.behance.net/project_modules/disp/ab12.png').src, 'https://mir-s3-cdn-cf.behance.net/project_modules/1400/ab12.png');
+  assert.deepEqual(sharp('https://cdn.sanity.io/images/a.png?w=1200'), { src: 'https://cdn.sanity.io/images/a.png?w=1200', full: null });
+});
+
+test('rank: a description that only repeats the search\'s words is no evidence', async () => {
+  const { unechoed } = await import('../lib/rank.js');
+  assert.deepEqual(unechoed(['a', 'clean', 'ai', 'table', 'ui', 'displays', 'a', 'data', 'table'], ['ai table ui']), ['a', 'clean', 'displays', 'a', 'data', 'table']);
+  const intent = understand('Ai editing table');
+  const shot = (desc, q) => ({ id: desc, title: desc.split('.')[0], desc, described: true, echo: [q], url: 'https://dribbble.com/shots/3', context: 'Dribbble', media: { type: 'image', src: 'https://cdn.dribbble.com/3.png' }, sourceKey: 'platform', native: true });
+  // A writing app's plain table, called "an AI editing table" because that was the search.
+  assert.equal(rankScore(shot('The Shohos interface displays an AI editing table with columns for Name and Description, listing entries like Marie Curie as scientist.', 'ai editing table'), intent), null);
+  assert.equal(rankScore(shot('A clean, modern AI table UI displays a structured data grid with user avatars and status indicators.', 'ai table ui'), intent), null);
+  // Shown, not just said: AI at work in the table, beyond the search's words.
+  assert.ok(rankScore(shot('An AI editing table where an AI column writes a summary for every row as the user types a prompt.', 'ai editing table'), intent));
+  // Without the echo, the old reading still applies.
+  assert.ok(rankScore({ ...shot('The Shohos interface displays an AI editing table with columns for Name and Description.', 'x'), echo: null }, intent));
+});
+
+test('shipped products: the pattern\'s own products, on their own pages; pictures their page doesn\'t name wait for vision', async () => {
+  const { webSources, shippedFor, productItem } = await import('../lib/live/web.js');
+  const intent = understand('Ai editing table');
+  const picks = shippedFor(intent);
+  assert.deepEqual(picks.map(p => [p.site, p.q, p.ev]), [['notion.com', 'Notion AI autofill', 'ai autofill'], ['airtable.com', 'Airtable AI field', 'ai field'], ['attio.com', 'Attio AI attributes', 'ai attributes']]);
+  assert.deepEqual(shippedFor(intent, 3, 2).map(p => p.site), ['clay.com', 'coda.io']);
+  assert.equal(shippedFor(understand('ios onboarding flow dark')).length, 0, 'no known products: the flagship sites at large');
+  const products = webSources.find(s => s.key === 'products');
+  const realFetch = globalThis.fetch, calls = [];
+  globalThis.__PH_ENV = { DESIGN_PROXY: 'https://w.dev/' };
+  const savedEnv = process.env.DESIGN_PROXY;
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    const site = new URL(url).searchParams.get('sites');
+    return new Response(JSON.stringify({ items: site !== 'airtable.com' ? [] : [
+      { src: 'https://cdn.sanity.io/a/agents.png', alt: 'Run on your operational data', heading: 'Get hours back for your team', near: '', desc: '', site, page: 'https://www.airtable.com/platform/ai-agents', title: 'AI agent software | Airtable' },
+      { src: 'https://cdn.sanity.io/a/field.png', alt: 'AI field filling every row of a table', heading: 'AI fields', near: 'Generate text with AI in any table', desc: '', site, page: 'https://support.airtable.com/docs/using-airtable-ai-in-fields', title: 'Using Airtable AI in fields' },
+    ] }), { status: 200 });
+  };
+  try {
+    process.env.DESIGN_PROXY = 'https://w.dev/';
+    const items = await products.search({ intent });
+    assert.deepEqual(calls.map(c => new URL(c).searchParams.get('sites')), ['notion.com', 'airtable.com', 'attio.com']);
+    assert.ok(calls.every(c => c.includes('group=products')));
+    assert.deepEqual(items.map(i => [i.source, i.origin]), [['Airtable', 'Shipped'], ['Airtable', 'Shipped']]);
+    const [agents, field] = items.map(i => rankScore(i, intent));
+    assert.ok(field && !field.held, 'named by its own page: shown');
+    assert.ok(agents && agents.held, 'an AI page\'s picture its words don\'t name: held for the vision check');
+    assert.equal(withVision(agents, { ui: 0.95, match: 0.1 }), null, 'does not look like the pattern');
+    assert.ok(withVision(agents, { ui: 0.95, match: 0.9 }));
+    assert.equal(withVision(field, { ui: 0.66, match: 0.9 }), null, 'a product page\'s title card is not a screen');
+    // Not an AI page at all: out, whatever it looks like.
+    assert.equal(rankScore(productItem({ src: 'https://x/y.png', alt: 'Pricing', title: 'Plans and pricing', page: 'https://www.airtable.com/pricing' }, picks[1]), intent), null);
+  } finally { globalThis.fetch = realFetch; delete globalThis.__PH_ENV; if (savedEnv == null) delete process.env.DESIGN_PROXY; else process.env.DESIGN_PROXY = savedEnv; }
+});
+
+test('engine: a pattern with known products skips the flagship sites at large and saves boards for Search wider', async () => {
+  const { webSources } = await import('../lib/live/web.js');
+  const { runHunt } = await import('../lib/engine.js');
+  const seen = ask => new Promise(res => runHunt(ask, 'strict', webSources.map(s => ({ ...s, enabled: () => true, search: async () => [] })), (ev, d) => { if (ev === 'sources') res(d); }));
+  const t = await seen('Ai editing table');
+  assert.ok(!t.some(s => s.key === 'flagship'));
+  assert.deepEqual(t.filter(s => s.lazy).map(s => s.key).sort(), ['boards', 'galleries', 'products-more', 'web']);
+  const o = await seen('ios onboarding flow dark');
+  assert.ok(o.some(s => s.key === 'flagship' && !s.lazy) && !o.some(s => s.key.startsWith('products')));
+});
