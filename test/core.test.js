@@ -448,9 +448,28 @@ test('are.na boards: a board counts when its name is what it holds; its unnamed 
   assert.equal(holds('UI'), null);
   const save = { id: 'a', base: 70, score: 70, sourceKey: 'arena', boardOnly: true, media: { type: 'image' } };
   assert.equal(withVision(save, { ui: 0.9, match: -1.4 }, 'strict'), null, 'a watercolour tool saved to "Toggles"');
-  assert.ok(withVision(save, { ui: 0.9, match: -0.4 }, 'strict'));
+  // Strict: at least as much like the pattern as the hunt's pictures (below that, mostly products' homepages).
+  assert.equal(withVision(save, { ui: 0.9, match: -0.4 }, 'strict'), null, 'a homepage saved to "AI chat"');
+  assert.ok(withVision(save, { ui: 0.9, match: 0.3 }, 'strict'));
+  assert.ok(withVision(save, { ui: 0.9, match: -0.4 }, 'balanced'));
   assert.ok(withVision({ ...save, boardOnly: false }, { ui: 0.9, match: -1.4 }, 'strict'), 'a save whose own title names the pattern');
   assert.ok(withVision(save, { ui: 0.9, match: -1.4 }, 'explore'));
+});
+
+test('exact, not partial: a product\'s marketing page is not the screen asked for', async () => {
+  const { shapeOf, PAGE_GAP } = await import('../lib/rank.js');
+  const shot = { id: 'b', base: 70, score: 70, sourceKey: 'platform', media: { type: 'image' } };
+  // Looks more like a landing page than like an AI chat, and not clearly like one: the product's homepage.
+  assert.equal(withVision(shot, { ui: 0.95, match: -0.2, page: PAGE_GAP + 0.02 }, 'strict'), null);
+  assert.equal(withVision(shot, { ui: 0.95, match: 0.3, page: PAGE_GAP + 0.005 }, 'balanced'), null);
+  // A hero that is also clearly the pattern (a chat thread inside the homepage), and every screen under the gap, stay.
+  assert.ok(withVision(shot, { ui: 0.95, match: 0.8, page: PAGE_GAP + 0.003 }, 'strict'));
+  assert.ok(withVision(shot, { ui: 0.95, match: -0.3, page: PAGE_GAP - 0.004 }, 'strict'));
+  assert.ok(withVision(shot, { ui: 0.95, match: -0.2, page: PAGE_GAP + 0.02 }, 'explore'), 'exploring keeps it');
+  assert.ok(withVision({ ...shot, official: true }, { ui: 0.95, match: -0.2, page: 0.05 }, 'strict'), "the product's own demo video");
+  // Asks for a page, or a screen that greets visitors, take no such test (vision reports page: null for them).
+  for (const q of ['saas landing page', 'pricing page', 'mobile onboarding flow', 'sign up screen', 'empty state']) assert.ok(shapeOf(understand(q)).pagey, q);
+  for (const q of ['ai chat interface', 'toggle switch', 'data table bulk actions', 'command palette']) assert.equal(shapeOf(understand(q)).pagey, false, q);
 });
 
 test('proxy: its own SearXNG answers first (free); Tavily only when it finds next to nothing', async () => {
@@ -689,6 +708,8 @@ test('engine: a pattern with known products skips the flagship sites at large an
   const t = await seen('Ai editing table');
   assert.ok(!t.some(s => s.key === 'flagship'));
   assert.deepEqual(t.filter(s => s.lazy).map(s => s.key).sort(), ['boards', 'galleries', 'kits', 'launch-dive', 'launches', 'motion', 'products-more', 'web']);
+  assert.ok(t.some(s => s.key === 'ai-systems' && !s.lazy), 'an AI ask: the AI design systems straight away');
+  assert.ok(!t.some(s => s.key === 'systems' || s.key === 'motion-systems'), 'not a component they document, nor movement');
   const o = await seen('ios onboarding flow dark');
   assert.ok(o.some(s => s.key === 'flagship' && !s.lazy) && !o.some(s => s.key.startsWith('products')));
 });
@@ -727,6 +748,45 @@ test('proxy: launches come from the last month on launch boards; Product Hunt pi
     assert.ok(bodies[1].include_domains.includes('21st.dev') && !bodies[1].time_range);
     assert.deepEqual(k.items.map(i => i.site), ['21st.dev', '21st.dev']);
   } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+});
+
+test('design systems: the makers\' own guidance, the AI pattern libraries for AI asks, motion guidance for movement', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const { webSources, queries, isAiAsk, wantsSystems } = await import('../lib/live/web.js');
+  const { productsFor } = await import('../lib/intent.js');
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches, bodies = [];
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  globalThis.fetch = async (url, init) => { bodies.push(JSON.parse(init.body)); return new Response(JSON.stringify({
+    results: [{ url: 'https://cloudscape.design/patterns/genai/generative-AI-chat/', title: 'Generative AI chat - Cloudscape Design System', content: 'Generative AI chat pattern' }],
+    images: [{ url: 'https://cloudscape.design/__images/genai-chat.png', description: 'A generative AI chat with a prompt input and streamed answer.' },
+      { url: 'https://images.ctfassets.net/x/rovo-chat.png', description: 'Generative AI chat panel with a prompt input' }],
+  })); };
+  try {
+    const env = { TAVILY_API_KEY: 'tk', ALLOWED_ORIGINS: 'https://a.github.io' };
+    const ask = g => worker.fetch(new Request(`https://w/web?q=ai+chat&group=${g}`, { headers: { origin: 'https://a.github.io' } }), env, { waitUntil() {} });
+    const d = await (await ask('ai-systems')).json();
+    for (const site of ['cloudscape.design', 'carbondesignsystem.com', 'atlassian.design', 'design.gitlab.com', 'microsoft.com', 'lightningdesignsystem.com', 'palantir.com', 'pair.withgoogle.com', 'shapeof.ai'])
+      assert.ok(bodies[0].include_domains.includes(site), site);
+    assert.deepEqual(d.items.map(i => i.site), ['cloudscape.design', 'cloudscape.design'], 'a CDN picture belongs to the page it is on');
+    await ask('systems');
+    for (const site of ['m3.material.io', 'fluent2.microsoft.design', 'blueprintjs.com', 'nasa.github.io', 'component.gallery', 'polaris.shopify.com']) assert.ok(bodies[1].include_domains.includes(site), site);
+    await ask('motion-systems');
+    assert.ok(bodies[2].include_domains.includes('m3.material.io') && bodies[2].include_domains.includes('carbondesignsystem.com'));
+    assert.equal((await ask('toString')).status, 400, 'only the named groups');
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+  // Which run straight away: the AI libraries for every AI ask (and never for others); the systems for components they document.
+  const src = k => webSources.find(s => s.key === k), plan = q => ({ intent: understand(q) });
+  assert.ok(isAiAsk(understand('agentic ai approval flow')) && src('ai-systems').applies(plan('agentic ai approval flow')) && !src('ai-systems').lazy(plan('ai chat interface')));
+  assert.equal(src('ai-systems').applies(plan('fintech onboarding')), false);
+  assert.ok(wantsSystems(understand('data table bulk actions')) && src('systems').applies(plan('date picker')) && !src('systems').lazy(plan('date picker')));
+  assert.ok(src('systems').applies(plan('enterprise dashboard')));
+  assert.equal(src('systems').applies(plan('fintech onboarding')), false, 'every hunt runs every group: only where it answers');
+  assert.ok(src('motion-systems').applies(plan('toggle animation')) && !src('motion-systems').applies(plan('data table')));
+  assert.equal(queries(understand('modal dialog'), { key: 'motion-systems' })[0].split(' ').pop(), 'motion');
+  // Palantir, NASA and Claude are the shipped references for their patterns.
+  const sites = q => productsFor(understand(q)).map(p => p.site);
+  assert.ok(sites('dashboard').includes('palantir.com') && sites('dashboard').includes('nasa.github.io'));
+  assert.ok(sites('ai agent').includes('palantir.com') && sites('generative ui').includes('claude.com'));
 });
 
 test('proxy: official demo videos through YouTube, kept a week; no key, no videos', async () => {

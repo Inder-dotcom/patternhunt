@@ -1,6 +1,6 @@
 // Vision check for live results: does each image look like an interface, and like the asked
 // pattern? Starts with the first results and scores them best-ranked first, several at a time.
-import { counts } from './lib/rank.js';
+import { counts, shapeOf } from './lib/rank.js';
 let workers = [], prompts = null, warm = null, failure = null;
 const waiting = new Map();
 const unpack = ({ s, q }) => { const b = atob(q), v = new Float32Array(b.length); for (let i = 0; i < b.length; i++) v[i] = ((b.charCodeAt(i) << 24) >> 24) * s; let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n) || 1; return v.map(x => x / n); };
@@ -65,6 +65,8 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
   const queue = [], raw = new Map(), queued = new Set(), vecs = new Map(), rank = new Map(), dupOf = new Map(), lost = new Set();
   // (A pattern only the language model named has no picture prompt: no likeness score for it.)
   const slots = (intent?.slots || []).map(s => s.ids).filter(ids => ids.length);
+  // (An ask for a page, a website or a screen that greets visitors: no landing-page test.)
+  const pagey = shapeOf(intent).pagey;
   // (Which "not an interface" prompts count, per source: rank.js's counts(), shared with the tests.)
   const negs = new Map();
   const negFor = key => { if (!negs.has(key)) negs.set(key, prompts.notUi.filter(x => counts(x.p, intent, key)).map(x => x.v)); return negs.get(key); };
@@ -73,7 +75,7 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
     const m = vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
     const sd = Math.sqrt(vals.reduce((a, b) => a + (b - m) ** 2, 0) / (vals.length || 1)) || 0.02;
     const out = new Map();
-    for (const [id, r] of raw) out.set(id, { ui: r.ui, match: r.s == null || vals.length < 6 ? null : (r.s - m) / sd, dupOf: dupOf.get(id) || null, px: r.px || null, seeded: !!r.seeded });
+    for (const [id, r] of raw) out.set(id, { ui: r.ui, match: r.s == null || vals.length < 6 ? null : (r.s - m) / sd, page: r.page ?? null, dupOf: dupOf.get(id) || null, px: r.px || null, seeded: !!r.seeded });
     for (const id of lost) out.set(id, { failed: true });
     return out;
   }
@@ -93,7 +95,9 @@ export function session(intent, onUpdate, { concurrency = 3 } = {}) {
     const ui = ex.slice(0, prompts.ui.length).reduce((a, b) => a + b, 0) / z;
     // Every pattern in the ask: the best of its members (groups), the weakest across patterns.
     const s = slots.length ? Math.min(...slots.map(ids => Math.max(...ids.map(id => prompts.labels[id] ? dot(vec, prompts.labels[id]) : -1)))) : null;
-    return { ui: Math.round(ui * 100) / 100, s };
+    // How much more it looks like a product's landing page than like the pattern (rank.js decides what's too much).
+    const page = s != null && s > -1 && !pagey && prompts.labels.landing ? Math.round((dot(vec, prompts.labels.landing) - s) * 1000) / 1000 : null;
+    return { ui: Math.round(ui * 100) / 100, s, page };
   }
   let flush = null;
   const emit = () => { if (!flush) flush = setTimeout(() => { flush = null; if (!stopped) onUpdate(result()); }, 250); };

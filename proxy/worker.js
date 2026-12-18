@@ -10,6 +10,12 @@
 //   kits       component kits whose previews are the interaction itself (21st.dev, Aceternity, Magic UI…)
 //   motion     interaction and motion showcases (Design Spells, 60fps, Spotted in Prod, Codrops, Rive…)
 //   launches   what launched in the last month (Product Hunt, Peerlist, Uneed, BetaList…): search results only
+//   systems    the design systems of the teams that set the bar (Material 3, Fluent 2, Carbon, Atlassian, Polaris,
+//              Primer, Spectrum, Salesforce Lightning, Palantir Blueprint, AWS Cloudscape, Apple HIG, NASA, GOV.UK…),
+//              where each component is shown as its makers mean it, and the Component Gallery across them
+//   ai-systems the AI and agentic pattern libraries (Cloudscape gen-AI, Carbon for AI, Atlassian Rovo, GitLab Duo,
+//              Microsoft HAX and Copilot, Salesforce Agentforce, Palantir AIP, Google PAIR, Shape of AI…)
+//   motion-systems  the design systems' motion guidance (Material 3 Expressive, Carbon, Fluent 2, Atlassian, Apple…)
 //   web        anywhere (stock-photo sites excluded)
 //   products   a feature as shipped, on the product's own pages: the site names the products known for the
 //              pattern (?sites=notion.com,airtable.com…) and each page's pictures come with their alt text and
@@ -40,16 +46,26 @@ const GROUPS = {
     'paradigmai.com', 'folk.app', 'craft.do', 'tana.inc', 'granola.ai', 'mem.ai', 'reflect.app', 'superlist.com', 'height.app', 'plane.so',
     'cal.com', 'amie.so', 'cursor.com', 'replit.com', 'lovable.dev', 'warp.dev', 'zed.dev', 'claude.com', 'anthropic.com', 'openai.com',
     'chatgpt.com', 'perplexity.ai', 'pitch.com', 'tldraw.com', 'miro.com', 'whimsical.com', 'spline.design', 'rive.app', 'krea.ai', 'runwayml.com',
-    'mercury.com', 'ramp.com', 'brex.com', 'loom.com', 'intercom.com', 'front.com', 'shortwave.com', 'todoist.com', 'readwise.io', 'jitter.video'],
+    'mercury.com', 'ramp.com', 'brex.com', 'loom.com', 'intercom.com', 'front.com', 'shortwave.com', 'todoist.com', 'readwise.io', 'jitter.video',
+    'palantir.com'],
   kits: ['21st.dev', 'aceternity.com', 'magicui.design', 'reactbits.dev', 'ui.shadcn.com', 'motion-primitives.com', 'animata.design', 'cult-ui.com',
     'originui.com', 'uiverse.io', 'hover.dev', 'skiper-ui.com', 'ui8.net', 'untitledui.com'],
   motion: ['designspells.com', '60fps.design', 'spottedinprod.com', 'uisources.com', 'tympanus.net', 'saasframe.io', 'lottiefiles.com', 'rive.app',
     'codepen.io', 'rauno.me', 'emilkowal.ski', 'motion.dev'],
   launches: ['producthunt.com', 'peerlist.io', 'uneed.best', 'betalist.com', 'microlaunch.net', 'launchingnext.com', 'theresanaiforthat.com'],
+  systems: ['component.gallery', 'm3.material.io', 'fluent2.microsoft.design', 'carbondesignsystem.com', 'atlassian.design', 'polaris.shopify.com',
+    'primer.style', 'spectrum.adobe.com', 'lightningdesignsystem.com', 'blueprintjs.com', 'cloudscape.design', 'developer.apple.com', 'design.gitlab.com',
+    'experience.sap.com', 'paste.twilio.design', 'eui.elastic.co', 'designsystem.digital.gov', 'nasa.github.io', 'design-system.service.gov.uk'],
+  'ai-systems': ['cloudscape.design', 'carbondesignsystem.com', 'atlassian.design', 'design.gitlab.com', 'microsoft.design', 'learn.microsoft.com',
+    'microsoft.com', 'lightningdesignsystem.com', 'architect.salesforce.com', 'palantir.com', 'pair.withgoogle.com', 'developer.apple.com', 'primer.style',
+    'experience.sap.com', 'shapeof.ai', 'aiuxplayground.com'],
+  'motion-systems': ['m3.material.io', 'carbondesignsystem.com', 'fluent2.microsoft.design', 'atlassian.design', 'developer.apple.com', 'spectrum.adobe.com',
+    'polaris.shopify.com', 'lightningdesignsystem.com', 'design.gitlab.com'],
   web: [],
 };
 // Groups whose pictures live on CDNs named for nobody (imgix, CloudFront, Supabase): the page says whose they are.
-const ANY_HOST = new Set(['flagship', 'kits', 'motion', 'launches']);
+// (Design systems serve their pictures from Contentful, Google's and Sanity's CDNs too.)
+const ANY_HOST = new Set(['flagship', 'kits', 'motion', 'launches', 'systems', 'ai-systems', 'motion-systems']);
 // Groups that only want what is new: Tavily's time range (retried without it if refused).
 const RECENT = { launches: 'month' };
 const SITES = new Set(Object.values(GROUPS).flat());
@@ -89,10 +105,12 @@ function siteOf(u, sites) {
   if (/^ph-(files|static)\.imgix\.net$/.test(h) && (!sites.length || sites.includes('producthunt.com'))) return 'producthunt.com';
   for (const s of sites) {
     const brand = s.split('.')[0];
-    if (h === s || h.endsWith(`.${s}`) || (brand.length > 4 && h.includes(brand))) return s;
+    // (A brand that's a plain word, "developer" of developer.apple.com or "design" of design.gitlab.com, names nobody's host.)
+    if (h === s || h.endsWith(`.${s}`) || (brand.length > 4 && !PLAIN.has(brand) && h.includes(brand))) return s;
   }
   return sites.length ? '' : h.split('.').slice(-2).join('.');
 }
+const PLAIN = new Set(['developer', 'design', 'learn', 'component', 'experience', 'architect', 'paste', 'docs', 'support']);
 const words = s => new Set(String(s || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []);
 function overlap(a, b) {
   const A = words(a), B = words(b);
@@ -349,7 +367,7 @@ export default {
     const web = url.pathname === '/web';
     const group = url.searchParams.get('group') || 'web';
     const product = web && group === 'products';
-    if (web && !product && !(group in GROUPS)) return json({ error: 'unknown group' }, 400, cors.headers);
+    if (web && !product && !Object.hasOwn(GROUPS, group)) return json({ error: 'unknown group' }, 400, cors.headers);
     // Product domains the site chose for the pattern (any well-formed domain but stock and template sites, six at most).
     const chosen = [...new Set((url.searchParams.get('sites') || '').toLowerCase().split(',').map(x => x.trim().replace(/^www\./, '')))]
       .filter(x => DOMAIN.test(x) && !EXCLUDE.includes(x)).sort().slice(0, 6);

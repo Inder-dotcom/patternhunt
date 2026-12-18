@@ -19,6 +19,7 @@ const SOURCE = {
   library: 'Screen libraries', gallery: 'Award galleries', board: 'Designers’ boards', platform: 'Dribbble · Behance', flagship: 'Flagship sites',
   kit: 'Component kits', motion: 'Motion sites', launch: 'Launch boards', web: 'Open web', arena: 'Are.na', 'github-pr': 'GitHub PRs',
   'github-repo': 'GitHub repos', reddit: 'Reddit', youtube: 'YouTube', vimeo: 'Vimeo', demo: 'Product demos', index: 'Patternhunt index',
+  system: 'Design systems', 'ai-system': 'AI design systems', 'motion-system': 'Motion systems',
 };
 const srcName = k => SOURCE[k] || k;
 const REFINE = { near: 'Sharpen: a neighbouring pattern', variant: 'Sharpen: mobile, desktop, dark', product: 'A product’s own work', didyoumean: 'Did you mean', suggest: 'Autocomplete' };
