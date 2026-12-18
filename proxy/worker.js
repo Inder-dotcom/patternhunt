@@ -20,6 +20,9 @@
 //       → { q, group, sites, pages: [{ url, title, images }], items: [{ src, desc, alt, heading, near, site, page, title }] }
 //   (alt: a second phrasing, tried only when the first finds next to nothing: search is literal.)
 //   GET /videos?q=notion+ai+autofill  → { q, items: [{ id, title, desc, channel, published, poster, duration, views }] }
+//   GET /brief?q=latest+ai+video+editor&read=Code+editor  → { q, brief: { pattern, also, show, evidence, parser_ok, style,
+//       surface, motion, component, products: [{ brand, site, feature }], search }, model }
+//       A language model's read of the ask (Workers AI, free: 10,000 neurons a day), kept 30 days at the edge.
 //       YouTube (YOUTUBE_API_KEY, free: 100 searches a day), kept a week at the edge: official demos of shipped features.
 //   GET /design?q=…&sites=dribbble.com,…   → the earlier per-site shape, still served
 //
@@ -54,6 +57,7 @@ const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 // Never useful as interface inspiration: stock photography and template marketplaces.
 const EXCLUDE = ['shutterstock.com', 'istockphoto.com', 'gettyimages.com', 'alamy.com', 'dreamstime.com', 'depositphotos.com', '123rf.com', 'vecteezy.com', 'freepik.com', 'stock.adobe.com', 'canva.com', 'themeforest.net', 'envato.com', 'creativemarket.com', 'pngtree.com', 'pngwing.com'];
 import { pageImages } from './pages.js';
+import { BRIEF_MODELS, briefMessages, readBrief } from './brief.js';
 
 const TAVILY_DEFAULT = 'https://api.tavily.com/search';
 const BRAVE_DEFAULT = 'https://api.search.brave.com/res/v1/images/search';
@@ -165,14 +169,44 @@ async function brave(q, site, env) {
 
 /** Spends one search from today's budget, or says the budget is used up. Counted per edge location. */
 async function spend(env, cache, kind = 'search') {
-  const cap = kind === 'video' ? (env.DAILY_VIDEO_SEARCHES == null ? 80 : +env.DAILY_VIDEO_SEARCHES) : env.DAILY_SEARCHES == null ? 100 : +env.DAILY_SEARCHES;
+  const caps = { search: [env.DAILY_SEARCHES, 100], video: [env.DAILY_VIDEO_SEARCHES, 80], brief: [env.DAILY_BRIEFS, 120] }[kind];
+  const cap = caps[0] == null ? caps[1] : +caps[0];
   if (!cap) return true;
-  const key = new Request(`https://cache.patternhunt/budget/${kind === 'video' ? 'video/' : ''}${new Date().toISOString().slice(0, 10)}`);
+  const key = new Request(`https://cache.patternhunt/budget/${kind === 'search' ? '' : `${kind}/`}${new Date().toISOString().slice(0, 10)}`);
   const hit = await cache.match(key);
   const used = hit ? +(await hit.text()) || 0 : 0;
   if (used >= cap) return false;
   await cache.put(key, new Response(String(used + 1), { headers: { 'cache-control': 'public, max-age=90000' } }));
   return true;
+}
+
+async function brief(q, read, env) {
+  const messages = briefMessages(q, read);
+  let last;
+  for (const model of env.BRIEF_MODEL ? [env.BRIEF_MODEL] : BRIEF_MODELS) {
+    try {
+      const b = readBrief(await env.AI.run(model, { messages, max_tokens: 500, temperature: 0.1 }), EXCLUDE);
+      if (b) return { brief: b, model };
+      last = new Error('unreadable answer');
+    } catch (e) { last = e; }
+  }
+  throw last || new Error('no model');
+}
+
+async function briefRoute(url, env, ctx, cors) {
+  if (!env.AI) return json({ error: 'Workers AI not bound to the worker' }, 503, cors.headers);
+  const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 160);
+  const read = (url.searchParams.get('read') || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);
+  const key = new Request(`https://cache.patternhunt/brief?q=${encodeURIComponent(q)}&read=${encodeURIComponent(read.toLowerCase())}&v=1`);
+  const cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) return new Response(hit.body, { status: 200, headers: { ...Object.fromEntries(hit.headers), ...cors.headers, 'x-cache': 'hit' } });
+  if (!(await spend(env, cache, 'brief'))) return json({ error: 'daily budget for reading asks used up' }, 429, cors.headers);
+  // Kept even if the page stops waiting: the next visitor with this ask gets it at once.
+  const work = brief(q, read, env).then(r => ({ q, ...r }));
+  ctx.waitUntil(work.then(body => cache.put(key, json(body, 200, {}, 2592000))).catch(() => {}));
+  try { return json(await work, 200, cors.headers); } catch (e) { return json({ error: String(e.message || e).slice(0, 200) }, 502, cors.headers); }
 }
 
 const YT = 'https://www.googleapis.com/youtube/v3';
@@ -222,8 +256,9 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors.headers });
     if (!cors.ok) return json({ error: 'origin not allowed' }, 403, cors.headers);
     const url = new URL(req.url);
-    if (!['/web', '/design', '/videos'].includes(url.pathname) || req.method !== 'GET') return json({ error: 'not found' }, 404, cors.headers);
+    if (!['/web', '/design', '/videos', '/brief'].includes(url.pathname) || req.method !== 'GET') return json({ error: 'not found' }, 404, cors.headers);
     if (url.pathname === '/videos') return videos(url, env, ctx, cors);
+    if (url.pathname === '/brief') return briefRoute(url, env, ctx, cors);
     if (!env.TAVILY_API_KEY && !env.BRAVE_API_KEY) return json({ error: 'TAVILY_API_KEY not set on the worker' }, 503, cors.headers);
     const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 120);
     if (q.length < 2) return json({ error: 'bad request' }, 400, cors.headers);

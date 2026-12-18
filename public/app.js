@@ -213,6 +213,11 @@ function renderFilters() {
 
 function renderBrief() {
   const p = S.plan, el = $('#brief');
+  if (!p && S.reading) {
+    el.hidden = false;
+    el.replaceChildren(h('div', { class: 'grp looking' }, 'Reading your ask', h('span', { class: 'desc', text: 'the exact pattern, the products known for it, the words that prove a match…' })));
+    return;
+  }
   if (!p) { el.hidden = true; return; }
   el.hidden = false;
   // The ask, dissected: the exact pattern (head), where it lives (context), what it's about (domain).
@@ -229,6 +234,9 @@ function renderBrief() {
     p.slots.length && p.must?.length ? h('div', { class: 'grp' }, 'Must include', p.must.map(w => h('span', { class: 'tag must', title: 'Required in Strict; half of them in Balanced', text: w }))) : null,
     boosts.length ? h('div', { class: 'grp' }, 'Boosts', boosts.map(w => h('span', { class: 'tag', text: w }))) : null,
     p.platform || p.mods.length ? h('div', { class: 'grp' }, 'Leaning', [p.platform, ...p.mods].filter(Boolean).map(x => h('span', { class: 'tag', text: x }))) : null,
+    p.reread ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'A language model read this ask differently from the keyword parser: results are searched for and held to its read', text: 'Read by AI' })) : null,
+    p.products?.length ? h('div', { class: 'grp' }, 'Shipped by', p.products.map(n => h('span', { class: 'tag', title: 'Searched on their own sites for this pattern', text: n }))) : null,
+    p.style?.length ? h('div', { class: 'grp' }, 'In the style of', p.style.map(n => h('span', { class: 'tag', title: 'A look to follow, never required', text: n }))) : null,
     p.tier ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Boosts shipped work from real products; penalises templates and kits', text: 'Flagship bar' })) : null,
     p.fresh ? h('div', { class: 'grp' }, h('span', { class: 'tag tier', title: 'Searches Product Hunt, Peerlist, Uneed and BetaList for the last month\'s launches straight away', text: 'Fresh launches' })) : null,
     p.media.length ? h('div', { class: 'grp' }, 'Prefers', p.media.map(m => h('span', { class: 'tag', text: m }))) : null,
@@ -277,7 +285,7 @@ function hunt(q) {
   url.searchParams.set('q', q); url.searchParams.set('s', S.strict);
   history.replaceState(null, '', url);
   for (const it of S.items) it.el?.remove();
-  S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null;
+  S.items = []; S.byId.clear(); S.status = {}; S.doneInfo = null; S.plan = null; S.reading = false;
   S.q = q; S.huntStrict = S.strict; S.huntState = null; S.widening = false; S.like = null;
   S.vis?.stop(); S.vis = null; S.rejectedN = 0; S.visErr = null;
   const strictness = S.strict;
@@ -286,7 +294,8 @@ function hunt(q) {
   setBusy(true); render();
   clearInterval(tick); tick = setInterval(() => renderStat(visible().length), 200);
   const on = {
-    plan: d => { S.plan = d; renderBrief(); startVision(d, strictness, run); },
+    reading: () => { S.reading = true; renderBrief(); },
+    plan: d => { S.plan = d; S.reading = false; renderBrief(); startVision(d, strictness, run); },
     sources: d => { S.sources = d; renderSources(); },
     status: d => { S.status[d.key] = d; renderSources(); },
     items: addItems,

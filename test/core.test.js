@@ -767,3 +767,84 @@ test('demo videos: the product\'s own channel is a shipped demo; others are vide
   assert.equal(other, null, 'tutorials stay out in strict');
   assert.equal(videoItem({ ...v, duration: 3600 }, pick), null, 'hour-long talks are not references');
 });
+
+test('proxy: the ask read by Workers AI, held to its shape and kept 30 days', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const { tidyBrief, readBrief } = await import('../proxy/brief.js');
+  const realCaches = globalThis.caches;
+  const puts = [];
+  globalThis.caches = { default: { match: async () => null, put: async (k, r) => puts.push([k.url, r.headers.get('cache-control')]) } };
+  const runs = [];
+  const answer = '{"pattern":"AI video editor","also":["AI video editing"],"show":"A timeline of clips.","evidence":["timeline","clips","two words"],"parser_ok":false,"style":[],"surface":"app","motion":false,"component":false,'
+    + '"products":[{"brand":"Descript","site":"https://www.descript.com/","feature":"AI video editing"},{"brand":"Stock","site":"shutterstock.com","feature":"x"},{"brand":"Bad","site":"not a domain","feature":"x"}],"search":"ai video editor ui"}';
+  const AI = { run: async (model, input) => { runs.push([model, input]); return { response: `Here it is:\n${answer}` }; } };
+  const waits = [];
+  const ask = (qs, env) => worker.fetch(new Request(`https://w/brief?${qs}`, { headers: { origin: 'https://a.github.io' } }), { ALLOWED_ORIGINS: 'https://a.github.io', ...env }, { waitUntil: p => waits.push(p) });
+  try {
+    assert.equal((await ask('q=ai+video+editor', {})).status, 503, 'no Workers AI binding');
+    const d = await (await ask('q=Latest+AI+video+editor&read=Code+editor+IDE', { AI })).json();
+    await Promise.all(waits);
+    assert.equal(d.brief.pattern, 'AI video editor');
+    assert.deepEqual(d.brief.products, [{ brand: 'Descript', site: 'descript.com', feature: 'AI video editing' }], 'stock sites and non-domains dropped; addresses cut to the domain');
+    assert.deepEqual(d.brief.evidence, ['timeline', 'clips']);
+    assert.equal(d.brief.parser_ok, false);
+    assert.match(runs[0][1].messages[1].content, /Search: "latest ai video editor"\nParser read: "Code editor IDE"/);
+    assert.ok(puts.some(([k, cc]) => k.includes('/brief?q=latest%20ai%20video%20editor') && cc === 'public, max-age=2592000'));
+    // A model that fails: the next one is tried.
+    runs.length = 0;
+    const flaky = { run: async m => { runs.push(m); if (runs.length === 1) throw new Error('model retired'); return { response: JSON.parse(answer) }; } };
+    assert.equal((await (await ask('q=ai+video+editors', { AI: flaky })).json()).model, '@cf/meta/llama-3.1-8b-instruct-fast');
+    assert.equal(tidyBrief({ pattern: '' }), null);
+    assert.equal(readBrief({ response: 'no json here' }), null);
+  } finally { globalThis.caches = realCaches; }
+});
+
+test('intent: the model\'s read replaces a wrong or missing parser read; style references are never required', async () => {
+  const { withBrief, bareQuery } = await import('../lib/intent.js');
+  const { shippedFor, isWebAsk } = await import('../lib/live/web.js');
+  const b = { pattern: 'AI video editor', also: ['AI video editing', 'text-based video editing'], show: 'A video editing app with a timeline of clips and a preview player.', evidence: ['timeline', 'clips', 'preview', 'tracks', 'captions'], parser_ok: false, style: [], surface: 'app', motion: false, component: false,
+    products: [{ brand: 'Descript', site: 'descript.com', feature: 'AI video editing' }, { brand: 'Runway', site: 'runwayml.com', feature: 'video editor' }], search: 'ai video editor ui' };
+  const parser = understand('latest ai video editor launches');
+  assert.deepEqual(parser.slots.map(s => s.ids), [['code-editor']], 'the parser alone reads a code editor');
+  const it = withBrief(parser, b);
+  assert.deepEqual(it.slots.map(s => [s.ids, s.synthetic]), [[[], true]]);
+  assert.ok(it.fresh && it.reread);
+  assert.deepEqual(it.media, [], '"video editor" names the pattern, it is not a request for videos');
+  assert.equal(bareQuery(it), 'ai video editor');
+  assert.deepEqual(shippedFor(it).map(p => [p.site, p.q]), [['descript.com', 'Descript AI video editing'], ['runwayml.com', 'Runway video editor']]);
+  const P = publicIntent(it);
+  assert.ok(P.reread && P.looking.startsWith('A video editing app'));
+  assert.deepEqual(P.products, ['Descript', 'Runway']);
+  // Echo: a description written for "ai video editor" must show the editor in its own words.
+  const shot = desc => ({ id: desc, title: desc, desc, described: true, echo: ['ai video editor ui'], url: 'https://dribbble.com/shots/9', media: { type: 'image', src: 'https://cdn.dribbble.com/9.png' }, sourceKey: 'platform', native: true });
+  assert.equal(rankScore(shot('An AI video editor UI shows a dashboard with charts and a sidebar.'), it), null);
+  assert.ok(rankScore(shot('An AI video editor interface with a timeline of clips, audio tracks, a preview window and an AI assistant panel.'), it));
+  assert.equal(rankScore(shot('An AI video editor interface with a timeline of clips and a preview window.'), it), null, 'AI said only in the search\'s own words');
+  // A PR's title names the pattern itself: no evidence words needed.
+  assert.ok(rankScore({ id: 'p', title: 'Add AI video editing to the clip view', url: 'https://github.com/a/b/pull/2', context: 'a/b', media: { type: 'video', src: 'https://user-images.githubusercontent.com/2.mp4' }, sourceKey: 'github-pr' }, it));
+  // The parser was right: its pattern stays, the model's multi-word names widen it.
+  const ok = withBrief(understand('command palette'), { ...b, pattern: 'command palette', also: ['action search bar', 'omnibox'], parser_ok: true, products: [] });
+  assert.deepEqual(ok.slots[0].ids, ['command-palette']);
+  assert.ok(ok.slots[0].terms.includes('action search bar') && !ok.slots[0].terms.includes('omnibox'), 'single words are too loose');
+  assert.equal(shippedFor(ok)[0].site, 'linear.app', 'the taxonomy\'s own products first');
+  // "linear style changelog": Linear is a look to follow, not a required word.
+  const cl = withBrief(understand('linear style changelog'), { ...b, pattern: 'changelog page', also: ['release notes page'], evidence: ['release', 'version', 'updates', 'date'], style: ['Linear'], surface: 'web', products: [{ brand: 'Linear', site: 'linear.app', feature: 'changelog' }] });
+  assert.deepEqual(cl.must, []);
+  assert.ok(isWebAsk(cl));
+  assert.match(publicIntent(cl).looking, /in the style of Linear/);
+});
+
+test('engine: waits for the model\'s read (briefly) and hunts with it', async () => {
+  const { runHunt } = await import('../lib/engine.js');
+  const events = [], searched = [];
+  const src = { key: 's', name: 'S', enabled: () => true, search: async plan => { searched.push(plan.intent.slots[0]?.said); return []; } };
+  const b = { pattern: 'AI video editor', also: [], show: '', evidence: [], parser_ok: false, style: [], surface: 'app', products: [], search: '' };
+  await runHunt('latest ai video editor', 'strict', [src], (ev, d) => events.push([ev, d]), { brief: async () => b });
+  assert.deepEqual(events.slice(0, 2).map(e => e[0]), ['reading', 'plan']);
+  assert.equal(events[1][1].slots[0].names[0], 'AI video editor');
+  assert.deepEqual(searched, ['ai video editor']);
+  // No answer in time: the parser's read.
+  searched.length = 0;
+  await runHunt('latest ai video editor', 'strict', [src], () => {}, { brief: () => new Promise(() => {}), briefTimeout: 50 });
+  assert.notEqual(searched[0], 'ai video editor');
+});

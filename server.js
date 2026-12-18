@@ -8,6 +8,7 @@ import { cached, remember } from './lib/http.js';
 import { githubPRs, githubRepos } from './lib/live/github.js';
 import arena from './lib/live/arena.js';
 import { webSources } from './lib/live/web.js';
+import { readBrief } from './lib/live/brief.js';
 import youtube from './lib/sources/youtube.js';
 import vimeo from './lib/sources/vimeo.js';
 import brave from './lib/sources/brave.js';
@@ -41,7 +42,7 @@ async function hunt(req, res, url) {
   const replay = cached(cacheKey);
   if (replay) { for (const [e, d] of replay) send(e, e === 'done' ? { ...d, cached: true } : d); return res.end(); }
   const log = [];
-  const done = await runHunt(q, strict, SOURCES, (e, d) => { log.push([e, d]); send(e, d); }, { timeout: SOURCE_TIMEOUT, eager: true });
+  const done = await runHunt(q, strict, SOURCES, (e, d) => { log.push([e, d]); send(e, d); }, { timeout: SOURCE_TIMEOUT, eager: true, brief: readBrief });
   if (done.kept) remember(cacheKey, log, 20 * 60e3);
   res.end();
 }

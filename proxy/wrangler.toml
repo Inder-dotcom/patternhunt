@@ -4,3 +4,7 @@ name = "patternhunt-design"
 main = "worker.js"
 compatibility_date = "2025-06-01"
 workers_dev = true
+
+# Workers AI (free tier) reads each new ask: /brief.
+[ai]
+binding = "AI"

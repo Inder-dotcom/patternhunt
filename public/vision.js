@@ -50,7 +50,8 @@ const SAME = 0.95;
 export function session(intent, onUpdate, { concurrency = 3 } = {}) {
   let stopped = false;
   const queue = [], raw = new Map(), queued = new Set(), vecs = new Map(), rank = new Map(), dupOf = new Map();
-  const slots = (intent?.slots || []).map(s => s.ids);
+  // (A pattern only the language model named has no picture prompt: no likeness score for it.)
+  const slots = (intent?.slots || []).map(s => s.ids).filter(ids => ids.length);
   const codey = slots.flat().some(id => CODEY.has(id));
   let active = 0;
   function result() {

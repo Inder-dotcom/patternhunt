@@ -53,7 +53,15 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           ORIGINS="https://${OWNER,,}.github.io,http://localhost:4173"
-          npx --yes wrangler@4 deploy --var "ALLOWED_ORIGINS:$ORIGINS" 2>&1 | tee deploy.log
+          # Workers AI reads new asks (free tier). If this token can't deploy that binding, deploy without it:
+          # asks are then read by the parser alone.
+          if ! npx --yes wrangler@4 deploy --var "ALLOWED_ORIGINS:$ORIGINS" > deploy.log 2>&1; then
+            cat deploy.log
+            echo "::warning::Deploying with Workers AI failed; deploying without it"
+            grep -v -e '^\[ai\]' -e '^binding = "AI"' wrangler.toml > wrangler.plain.toml
+            npx --yes wrangler@4 deploy -c wrangler.plain.toml --var "ALLOWED_ORIGINS:$ORIGINS" > deploy.log 2>&1 || { cat deploy.log; exit 1; }
+          fi
+          cat deploy.log
           if [ -n "$TAVILY_API_KEY" ]; then printf '%s' "$TAVILY_API_KEY" | npx --yes wrangler@4 secret put TAVILY_API_KEY; fi
           if [ -n "$BRAVE_API_KEY" ]; then printf '%s' "$BRAVE_API_KEY" | npx --yes wrangler@4 secret put BRAVE_API_KEY; fi
           # Products' demo videos (free YouTube Data API key): optional.
