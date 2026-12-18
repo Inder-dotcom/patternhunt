@@ -7,7 +7,7 @@ const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] 
 const CODEY = new Set(['code-editor', 'terminal', 'diff', 'devtools', 'node-editor', 'docs']);
 // Where designers put the work (screen libraries, galleries, shots, boards), a text-dense image is a
 // text-dense interface (a command palette, a table), not code: there "code" and "terminal" don't count.
-const DESIGNED = new Set(['library', 'gallery', 'platform', 'board', 'arena']);
+const DESIGNED = new Set(['library', 'gallery', 'platform', 'board', 'arena', 'flagship']);
 
 export function supported() {
   return typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && !navigator.connection?.saveData;

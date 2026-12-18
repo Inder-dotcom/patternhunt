@@ -294,7 +294,8 @@ test('shots source: designer phrasing, items matched on what the image shows', a
   try {
     process.env.DESIGN_PROXY = 'https://w.dev/';
     const items = await shots.search({ intent: understand('command palette') });
-    assert.ok(calls[0].startsWith('https://w.dev/web?q=command%20palette&alt=command%20palette%20ui&group=shots'), calls[0]);
+    // Two of three name the pattern: one more search in the other phrasing (same images: not repeated).
+    assert.deepEqual(calls, ['https://w.dev/web?q=command%20palette&group=shots', 'https://w.dev/web?q=command%20palette%20ui&group=shots']);
     assert.deepEqual(items.map(i => i.source), ['Dribbble', 'Behance', 'Dribbble']);
     assert.equal(items[0].url, 'https://dribbble.com/shots/1');
     assert.equal(items[0].title, 'A dark command palette overlays a blurred interface, listing recent files');
@@ -447,5 +448,58 @@ test('proxy: a second phrasing only when the first finds next to nothing', async
     calls.length = 0;
     await get('q=command+palette+ui&alt=command+palette&group=boards');
     assert.deepEqual(calls, ['command palette ui'], 'enough found: no second search');
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+});
+
+test('intent: "AI × object" asks read as AI inside that object, and the brief says so', async () => {
+  const { understand, publicIntent } = await import('../lib/intent.js');
+  const read = q => publicIntent(understand(q));
+  for (const q of ['Ai editing table', 'ai table', 'editing table with ai', 'ai filling table cells', 'ai patterns for tables', 'ai spreadsheet']) {
+    const p = read(q);
+    assert.deepEqual(p.slots.map(s => s.ids[0]), ['ai-table'], q);
+    assert.deepEqual(p.must, [], `${q}: nothing left over`);
+  }
+  assert.match(read('Ai editing table').looking, /inside a table or spreadsheet/);
+  assert.deepEqual(read('ai editing code').slots.map(s => s.ids[0]), ['ai-edits'], 'editing code is reviewing AI edits');
+  assert.deepEqual(read('ai editing image').slots.map(s => s.ids[0]), ['ai-image-gen']);
+  assert.deepEqual(read('table').slots.map(s => s.ids[0]), ['data-table']);
+  assert.deepEqual(read('data table bulk edit').slots.map(s => s.ids[0]), ['data-table', 'bulk-actions'], '"bulk edit" is not swallowed');
+  const fin = read('empty states for fintech dashboard');
+  assert.deepEqual(fin.slots.map(s => `${s.role}:${s.ids[0]}`), ['head:empty-state', 'in:dashboard']);
+  assert.equal(fin.looking, 'Empty state, inside analytics dashboard, in fintech products.');
+  assert.deepEqual(read('agent progress and human-in-the-loop approval').must, [], 'a word the pattern already names is not required twice');
+  assert.equal(read('ios onboarding flow dark').looking, 'App onboarding flow, dark, for iOS.');
+});
+
+test('rank: AI in tables needs AI and a table; furniture and plain tables are out', async () => {
+  const { understand } = await import('../lib/intent.js');
+  const intent = understand('Ai editing table');
+  const shot = desc => ({ id: desc, title: desc.split('.')[0], desc, described: true, url: 'https://dribbble.com/shots/1', media: { type: 'image', src: 'https://cdn.dribbble.com/1.png' }, sourceKey: 'platform', native: true });
+  assert.ok(rankScore(shot('An AI column fills every row of a CRM table with a summary of the company.'), intent));
+  assert.ok(rankScore(shot('A Copilot assistant generates a competitor analysis table with domains and scores.'), intent));
+  assert.equal(rankScore(shot('A data table with inline row editing and a save button.'), intent), null, 'no AI');
+  assert.equal(rankScore(shot('A sleek, sculptural AI table sits beneath pendant lights in a minimalist dining space.'), intent), null, 'furniture');
+});
+
+test('proxy: flagship product pages keep images served from their CDNs', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches;
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  let body;
+  globalThis.fetch = async (url, init) => {
+    body = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      results: [{ url: 'https://www.airtable.com/platform/ai', title: 'Airtable AI fields', content: 'AI fields summarize and categorize every record in your table' }],
+      images: [{ url: 'https://images.ctfassets.net/x/ai-field.png', description: 'Airtable AI fields summarize and categorize every record in the table' }],
+    }));
+  };
+  try {
+    const env = { TAVILY_API_KEY: 'tk', ALLOWED_ORIGINS: 'https://a.github.io' };
+    const r = await worker.fetch(new Request('https://w/web?q=ai+table&group=flagship', { headers: { origin: 'https://a.github.io' } }), env, { waitUntil() {} });
+    const d = await r.json();
+    assert.ok(body.include_domains.includes('airtable.com') && body.include_domains.includes('linear.app'));
+    assert.equal(d.items.length, 1);
+    assert.equal(d.items[0].site, 'airtable.com');
+    assert.equal(d.items[0].page, 'https://www.airtable.com/platform/ai');
   } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
 });

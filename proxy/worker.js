@@ -5,6 +5,8 @@
 //   shots      Dribbble, Behance: designers' own work
 //   libraries  Mobbin, Refero, Page Flows…: screens captured from shipped apps
 //   galleries  Awwwards, Godly, Land-book, Siteinspire…: award-level websites
+//   flagship   the products known for their craft (Linear, Notion, Airtable, Attio, Raycast…): their own
+//              pages show the pattern as shipped, at the bar set by their teams
 //   web        anywhere (stock-photo sites excluded)
 //
 //   GET /web?q=onboarding+ui&group=boards[&alt=…]  → { q, group, items: [{ src, desc, site, page, title }] }
@@ -20,6 +22,12 @@ const GROUPS = {
   shots: ['dribbble.com', 'behance.net'],
   libraries: ['mobbin.com', 'refero.design', 'pageflows.com', 'screensdesign.com', 'nicelydone.club', 'saasinterface.com', 'uxarchive.com'],
   galleries: ['awwwards.com', 'godly.website', 'land-book.com', 'siteinspire.com', 'minimal.gallery', 'lapa.ninja', 'onepagelove.com', 'saaspo.com', 'cssdesignawards.com', 'httpster.net', 'refero.design'],
+  flagship: ['linear.app', 'notion.com', 'figma.com', 'framer.com', 'vercel.com', 'v0.app', 'stripe.com', 'raycast.com', 'arc.net', 'diabrowser.com',
+    'superhuman.com', 'airtable.com', 'attio.com', 'clay.com', 'coda.io', 'rows.com', 'equals.com', 'hex.tech', 'retool.com', 'quadratic.ai',
+    'paradigmai.com', 'folk.app', 'craft.do', 'tana.inc', 'granola.ai', 'mem.ai', 'reflect.app', 'superlist.com', 'height.app', 'plane.so',
+    'cal.com', 'amie.so', 'cursor.com', 'replit.com', 'lovable.dev', 'warp.dev', 'zed.dev', 'claude.com', 'anthropic.com', 'openai.com',
+    'chatgpt.com', 'perplexity.ai', 'pitch.com', 'tldraw.com', 'miro.com', 'whimsical.com', 'spline.design', 'rive.app', 'krea.ai', 'runwayml.com',
+    'mercury.com', 'ramp.com', 'brex.com', 'loom.com', 'intercom.com', 'front.com', 'shortwave.com', 'todoist.com', 'readwise.io', 'jitter.video'],
   web: [],
 };
 const SITES = new Set(Object.values(GROUPS).flat());
@@ -59,7 +67,7 @@ function overlap(a, b) {
 }
 
 /** One Tavily search over a group: its images (with descriptions), each tied to the page it most likely came from. */
-async function tavily(q, sites, env) {
+async function tavily(q, sites, env, anyHost = false) {
   const body = { query: q, search_depth: 'basic', max_results: 20, include_images: true, include_image_descriptions: true };
   if (sites.length) body.include_domains = sites; else body.exclude_domains = EXCLUDE;
   const r = await fetch(env.TAVILY_URL || TAVILY_DEFAULT, {
@@ -72,10 +80,12 @@ async function tavily(q, sites, env) {
   for (const im of d.images || []) {
     const src = typeof im === 'string' ? im : im.url, desc = typeof im === 'string' ? '' : im.description || '';
     if (!src || EXCLUDE.some(x => src.includes(x))) continue;
-    const site = siteOf(src, sites);
-    if (sites.length && !site) continue;
+    let site = siteOf(src, sites);
+    // Product sites serve their images from CDNs (Contentful, Framer, Webflow): the page says whose they are.
+    if (sites.length && !site && !anyHost) continue;
     let page = null, best = 0.25;
     for (const p of pages) if (!site || p.site === site) { const o = overlap(desc, p.text); if (o > best) { best = o; page = p; } }
+    if (!site && page) site = page.site;
     out.push({ src, desc, site, page: page?.url || null, title: page?.title || '' });
   }
   return out;
@@ -134,8 +144,9 @@ export default {
     if (web) {
       if (!env.TAVILY_API_KEY) return json({ error: 'site groups need TAVILY_API_KEY' }, 503, cors.headers);
       try {
-        let items = await tavily(q, sites, env), used = q;
-        if (items.length < 2 && alt && alt !== q && await spend(env, cache)) { const more = await tavily(alt, sites, env); if (more.length > items.length) { items = more; used = alt; } }
+        const anyHost = group === 'flagship';
+        let items = await tavily(q, sites, env, anyHost), used = q;
+        if (items.length < 2 && alt && alt !== q && await spend(env, cache)) { const more = await tavily(alt, sites, env, anyHost); if (more.length > items.length) { items = more; used = alt; } }
         body = { q: used, group, items };
       } catch (e) { return json({ error: String(e.message || e) }, 502, cors.headers); }
     } else {

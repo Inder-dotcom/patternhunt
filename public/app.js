@@ -215,7 +215,7 @@ function renderBrief() {
   // The ask, dissected: the exact pattern (head), where it lives (context), what it's about (domain).
   const heads = p.slots.filter(s => s.role !== 'in'), ctx = p.slots.filter(s => s.role === 'in');
   const slotTag = sl => h('span', { class: 'tag must', title: sl.desc || `Any of: ${sl.names.join(' · ')}`, text: sl.group ? `${sl.said}: ${sl.names.slice(0, 3).join(' · ')}${sl.names.length > 3 ? ` +${sl.names.length - 3}` : ''}` : sl.names[0] });
-  const desc = heads.length === 1 ? heads[0].desc : null;
+  const desc = p.looking || (heads.length === 1 ? heads[0].desc : null);
   const domain = p.domain || heads.find(s => s.scoped)?.scoped;
   const boosts = p.slots.length ? p.rest.filter(w => !(p.must || []).includes(w)) : [];
   el.replaceChildren(...[
