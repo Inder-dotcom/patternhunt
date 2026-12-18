@@ -354,3 +354,26 @@ test('rank: a dissected ask rejects generic AI chat, loose words and off-domain 
   assert.ok(rankScore(mk({ title: 'AI chat for legal research', context: 'a/b' }), legal));
   assert.ok(rankScore(mk({ title: 'AI chat for legal teams', context: 'a/b' }), legal, 'balanced'), 'balanced needs half');
 });
+
+test('proxy: Tavily (free) answers both sites in one call, files images by site', async () => {
+  const { default: worker } = await import('../proxy/worker.js');
+  const calls = [];
+  const realFetch = globalThis.fetch, realCaches = globalThis.caches;
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body), auth: init.headers.authorization });
+    return new Response(JSON.stringify({ results: [{ url: 'https://dribbble.com/shots/1-AI-chat-suggested-prompts', title: 'AI chat suggested prompts' }],
+      images: [{ url: 'https://cdn.dribbble.com/userupload/1/a.png', description: 'AI chat suggested prompts screen' }, { url: 'https://mir-s3-cdn-cf.behance.net/p/b.jpg', description: 'Assistant UI' }, { url: 'https://example.com/x.png', description: 'x' }] }));
+  };
+  try {
+    const env = { TAVILY_API_KEY: 'tk', ALLOWED_ORIGINS: 'https://a.github.io' };
+    const r = await worker.fetch(new Request('https://w/design?q=ai+chat+suggested+prompts+ui&sites=dribbble.com,behance.net', { headers: { origin: 'https://a.github.io' } }), env, { waitUntil() {} });
+    const d = await r.json();
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].body.include_domains, ['behance.net', 'dribbble.com']);
+    assert.equal(calls[0].auth, 'Bearer tk');
+    assert.equal(d.results['dribbble.com'][0].url, 'https://dribbble.com/shots/1-AI-chat-suggested-prompts');
+    assert.equal(d.results['behance.net'].length, 1);
+    assert.ok(!JSON.stringify(d).includes('tk'));
+  } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+});

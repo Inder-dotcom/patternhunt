@@ -54,14 +54,14 @@ Query syntax: `"exact phrase"` forces words, `-word` excludes.
 
 ## Dribbble and Behance
 
-Neither platform has a public search API (Dribbble's only lists your own shots, and Behance's is closed to new apps), and both forbid scraping. So shots come from the **Brave Search API**, which indexes them: a site-scoped image search per platform (`command palette ui site:dribbble.com`). Brave can't be called from a browser and its key must stay secret, so the site calls a tiny **Cloudflare Worker** (`proxy/worker.js`, free plan). The worker:
-- holds the Brave key as a Worker secret
+Neither platform has a public search API (Dribbble's only lists your own shots, and Behance's is closed to new apps), and both forbid scraping. So shots come from **Tavily** (free: 1,000 searches a month, no card), which indexes them: one domain-scoped search returns pages and their images from both platforms. The Brave Search API also works. The key must stay secret, so the site calls a tiny **Cloudflare Worker** (`proxy/worker.js`, free plan). The worker:
+- holds the search key as a Worker secret
 - answers only this site's origin and only allowed hosts (Dribbble, Behance, Pinterest…)
-- spaces its calls about a second apart to stay within Brave's rate limit
+- with Brave, spaces its calls about a second apart to stay within its rate limit
 - caches each answer at the edge for 12 hours, shared across visitors
 
 One-time setup, in the repo's **Settings → Secrets and variables → Actions**:
-1. `BRAVE_API_KEY`: api-dashboard.search.brave.com, free plan.
+1. `TAVILY_API_KEY`: app.tavily.com, free plan (or `BRAVE_API_KEY`, which is paid).
 2. `CLOUDFLARE_API_TOKEN`: dash.cloudflare.com → My Profile → API Tokens → "Edit Cloudflare Workers" template.
 3. `CLOUDFLARE_ACCOUNT_ID`: shown on the Workers & Pages overview page. Open Workers once so your `workers.dev` subdomain exists.
 

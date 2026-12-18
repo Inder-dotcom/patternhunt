@@ -33,11 +33,12 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           VIMEO_TOKEN: ${{ secrets.VIMEO_TOKEN }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
         run: node scripts/smoke.mjs
       - name: Vision runtime for the browser
         run: npm i --no-save --no-package-lock @huggingface/transformers@3
       # Dribbble + Behance: a free Cloudflare Worker holds the Brave key and answers this site only.
-      # Needs secrets CLOUDFLARE_API_TOKEN (Workers edit), CLOUDFLARE_ACCOUNT_ID and BRAVE_API_KEY.
+      # Needs secrets CLOUDFLARE_API_TOKEN (Workers edit), CLOUDFLARE_ACCOUNT_ID and TAVILY_API_KEY (free) or BRAVE_API_KEY.
       - name: Deploy the Dribbble/Behance search proxy
         id: proxy
         if: env.HAS_CF == 'true'
@@ -47,11 +48,14 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           OWNER: ${{ github.repository_owner }}
         run: |
           ORIGINS="https://${OWNER,,}.github.io,http://localhost:4173"
           npx --yes wrangler@4 deploy --var "ALLOWED_ORIGINS:$ORIGINS" 2>&1 | tee deploy.log
-          if [ -n "$BRAVE_API_KEY" ]; then printf '%s' "$BRAVE_API_KEY" | npx --yes wrangler@4 secret put BRAVE_API_KEY; else echo "::warning::BRAVE_API_KEY secret missing: the proxy will answer 503"; fi
+          if [ -n "$TAVILY_API_KEY" ]; then printf '%s' "$TAVILY_API_KEY" | npx --yes wrangler@4 secret put TAVILY_API_KEY; fi
+          if [ -n "$BRAVE_API_KEY" ]; then printf '%s' "$BRAVE_API_KEY" | npx --yes wrangler@4 secret put BRAVE_API_KEY; fi
+          if [ -z "$TAVILY_API_KEY$BRAVE_API_KEY" ]; then echo "::warning::TAVILY_API_KEY secret missing: the proxy will answer 503"; fi
           URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           echo "Proxy: $URL"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
