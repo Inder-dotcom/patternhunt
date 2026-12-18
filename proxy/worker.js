@@ -14,7 +14,7 @@
 //
 //   GET /web?q=onboarding+ui&group=boards[&alt=…]  → { q, group, items: [{ src, desc, site, page, title }] }
 //   GET /web?q=ai+autofill+column&group=products&sites=notion.com,airtable.com
-//       → { q, group, sites, pages, items: [{ src, desc, alt, heading, near, site, page, title }] }
+//       → { q, group, sites, pages: [{ url, title, images }], items: [{ src, desc, alt, heading, near, site, page, title }] }
 //   (alt: a second phrasing, tried only when the first finds next to nothing: search is literal.)
 //   GET /design?q=…&sites=dribbble.com,…   → the earlier per-site shape, still served
 //
@@ -109,9 +109,10 @@ async function tavily(q, sites, env, anyHost = false) {
 
 /** A feature on the products' own pages: every page's pictures with the page's own words, then the search's described ones. */
 async function products(q, sites, env) {
-  const body = { query: q, search_depth: 'basic', max_results: 10, include_images: true, include_image_descriptions: true, include_raw_content: 'markdown', include_domains: sites };
+  // One product: its few best pages (help article, feature page). Several: more pages to go round.
+  const body = { query: q, search_depth: 'basic', max_results: sites.length === 1 ? 6 : 10, include_images: true, include_image_descriptions: true, include_raw_content: 'markdown', include_domains: sites };
   const d = await tavilyCall(body, env);
-  const out = [], seen = new Set(), key = u => u.split(/[?#]/)[0];
+  const out = [], seen = new Set(), key = u => u.split(/[?#]/)[0], pages = [];
   for (const p of d.results || []) {
     let n = 0;
     for (const im of pageImages(p.raw_content, p.url)) {
@@ -119,9 +120,10 @@ async function products(q, sites, env) {
       seen.add(key(im.src)); n++;
       out.push({ ...im, desc: '', site: siteOf(p.url, sites), page: p.url, title: p.title || '' });
     }
+    pages.push({ url: p.url, title: String(p.title || '').slice(0, 120), images: n });
   }
   for (const im of searchImages(d, sites, true)) if (!seen.has(key(im.src))) { seen.add(key(im.src)); out.push(im); }
-  return { items: out.slice(0, 60), pages: (d.results || []).length };
+  return { items: out.slice(0, 60), pages };
 }
 
 /** Brave image search, one call per site, paced for its one-request-a-second limit. */
@@ -185,7 +187,8 @@ export default {
         if (product) {
           const { items, pages } = await products(q, sites, env);
           body = { q, group, sites, pages, items };
-          ctx.waitUntil(cache.put(key, json(body, 200, {}, 43200)));
+          // A product's own pages change slowly: a week at the edge, so a pattern's products cost a search once.
+          ctx.waitUntil(cache.put(key, json(body, 200, {}, 604800)));
           return json(body, 200, cors.headers);
         }
         const anyHost = group === 'flagship';
