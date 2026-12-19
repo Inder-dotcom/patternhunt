@@ -1,13 +1,14 @@
-# Only what Patternhunt needs: image and web search, answered as JSON.
+# Only what Patternhunt needs: image search across several engines, answered as JSON.
+# Engines that the current SearXNG release turns off by default (Google images, Qwant) are left out:
+# turning them back on makes the server fail at start or return nothing.
 use_default_settings:
   engines:
     keep_only:
       - bing images
-      - google images
-      - duckduckgo images
-      - qwant images
-      - bing
       - duckduckgo
+      - duckduckgo images
+      - brave
+      - brave.images
 general:
   instance_name: patternhunt-search
 search:

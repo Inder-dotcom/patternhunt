@@ -165,7 +165,7 @@ async function tavily(q, sites, env, { anyHost = false, recent = null } = {}) {
 
 /**
  * The site's own SearXNG (open-source metasearch, self-hosted for free: see searxng/README.md): image search
- * across Bing, Google and DuckDuckGo with no quota. Its pictures come with their page and title, not a
+ * across Bing, DuckDuckGo and Brave with no quota. Its pictures come with their page and title, not a
  * description, so they are matched on those. Large groups are searched in parallel batches of sites.
  */
 async function searx(q, sites, env, { recent = null } = {}) {

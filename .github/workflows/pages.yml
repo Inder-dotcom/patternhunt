@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+      HAS_HF: ${{ secrets.HF_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,6 +38,21 @@ jobs:
         run: node scripts/smoke.mjs
       - name: Vision runtime for the browser
         run: npm i --no-save --no-package-lock @huggingface/transformers@3
+      # The site's own search, free and without a monthly quota: SearXNG as a private Hugging Face Space.
+      # Needs one secret, HF_TOKEN (a Hugging Face token with write access). See searxng/README.md.
+      - uses: actions/setup-python@v5
+        if: env.HAS_HF == 'true'
+        with:
+          python-version: '3.12'
+      - name: Deploy the site's own search (SearXNG)
+        id: searx
+        if: env.HAS_HF == 'true'
+        continue-on-error: true
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          pip install -q "huggingface_hub>=0.30"
+          python scripts/deploy-searxng.py >> "$GITHUB_OUTPUT"
       # Dribbble + Behance: a free Cloudflare Worker holds the Brave key and answers this site only.
       # Needs secrets CLOUDFLARE_API_TOKEN (Workers edit), CLOUDFLARE_ACCOUNT_ID and TAVILY_API_KEY (free) or BRAVE_API_KEY.
       - name: Deploy the Dribbble/Behance search proxy
@@ -50,8 +66,8 @@ jobs:
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          SEARXNG_URL: ${{ secrets.SEARXNG_URL }}
-          SEARXNG_TOKEN: ${{ secrets.SEARXNG_TOKEN }}
+          SEARXNG_URL: ${{ secrets.SEARXNG_URL || steps.searx.outputs.url }}
+          SEARXNG_TOKEN: ${{ secrets.SEARXNG_TOKEN || secrets.HF_TOKEN }}
           OWNER: ${{ github.repository_owner }}
         run: |
           ORIGINS="https://${OWNER,,}.github.io,http://localhost:4173"
